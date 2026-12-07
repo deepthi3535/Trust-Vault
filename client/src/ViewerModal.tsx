@@ -92,7 +92,7 @@ export function ViewerModal({
                 gap: 12,
               }}
             >
-              <FileText size={36} color="#4f7dff" />
+              <FileText size={38} color="#4f46e5" />
               <h4 style={{ margin: 0 }}>Binary Format Preview Restricted</h4>
               <p className="muted" style={{ margin: 0 }}>
                 Browsers cannot render <span className="mono">{mimeType}</span> inline without triggering

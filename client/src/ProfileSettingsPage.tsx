@@ -188,17 +188,23 @@ export function ProfileSettingsPage({
           </div>
 
           <div className="stats-grid" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', marginTop: 20 }}>
-            <div className="stat-card">
-              <div className="stat-label">Documents Owned</div>
-              <div className="stat-value">{profile.stats.ownedDocuments}</div>
+            <div className="stat-card stat-card-indigo">
+              <div>
+                <div className="stat-label">Documents Owned</div>
+                <div className="stat-value">{profile.stats.ownedDocuments}</div>
+              </div>
             </div>
-            <div className="stat-card">
-              <div className="stat-label">Shared with Me</div>
-              <div className="stat-value">{profile.stats.sharedWithMeDocuments}</div>
+            <div className="stat-card stat-card-emerald">
+              <div>
+                <div className="stat-label">Shared with Me</div>
+                <div className="stat-value">{profile.stats.sharedWithMeDocuments}</div>
+              </div>
             </div>
-            <div className="stat-card">
-              <div className="stat-label">Shared by Me</div>
-              <div className="stat-value">{profile.stats.sharedByMeDocuments}</div>
+            <div className="stat-card stat-card-violet">
+              <div>
+                <div className="stat-label">Shared by Me</div>
+                <div className="stat-value">{profile.stats.sharedByMeDocuments}</div>
+              </div>
             </div>
           </div>
 
@@ -410,7 +416,8 @@ export function ProfileSettingsPage({
                   <div>
                     <h2>Active Server-Side Sessions</h2>
                     <div className="muted">
-                      Sessions are stored hashed (`SHA-256`) on the server with `HttpOnly` cookies.
+                      Sessions are stored hashed (<span className="mono">SHA-256</span>) on the server with{' '}
+                      <span className="mono">HttpOnly</span> cookies.
                     </div>
                   </div>
                   {sessions.length > 1 && (
@@ -476,7 +483,7 @@ export function ProfileSettingsPage({
                 <ul style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 10, color: 'var(--muted)', fontSize: '0.9rem' }}>
                   <li>
                     <strong style={{ color: 'var(--text)' }}>Private by Default:</strong> Uploaded files are
-                    stored in database blob storage (`document_blobs`) and never exposed at public URLs.
+                    stored in database blob storage (<span className="mono">document_blobs</span>) and never exposed at public URLs.
                   </li>
                   <li>
                     <strong style={{ color: 'var(--text)' }}>No Client-Side Trust:</strong> Every view, download,

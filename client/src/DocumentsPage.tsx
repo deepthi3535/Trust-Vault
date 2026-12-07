@@ -40,14 +40,14 @@ function getExtension(filename: string): string {
 
 function FileTypeIcon({ mimeType }: { mimeType: string }) {
   const m = mimeType.toLowerCase();
-  if (m.startsWith('image/')) return <ImageIcon size={16} color="#93c5fd" />;
+  if (m.startsWith('image/')) return <ImageIcon size={17} color="#0284c7" />;
   if (m.includes('spreadsheet') || m.includes('excel') || m === 'text/csv') {
-    return <FileSpreadsheet size={16} color="#86efac" />;
+    return <FileSpreadsheet size={17} color="#059669" />;
   }
   if (m === 'application/json' || m === 'text/html' || m === 'application/xml') {
-    return <FileCode size={16} color="#fcd34d" />;
+    return <FileCode size={17} color="#d97706" />;
   }
-  return <FileText size={16} color="#94a3b8" />;
+  return <FileText size={17} color="#4f46e5" />;
 }
 
 export function DocumentsPage({ mode, onOpenDocAudit }: DocumentsPageProps) {

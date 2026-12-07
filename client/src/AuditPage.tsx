@@ -132,18 +132,24 @@ export function AuditPage({ initialDocumentId, onClearDocumentFilter }: AuditPag
 
       {verification && (
         <div className="stats-grid" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
-          <div className="stat-card">
-            <div className="stat-label">Total Chain Entries</div>
-            <div className="stat-value">{verification.totalEntries}</div>
+          <div className="stat-card stat-card-indigo">
+            <div>
+              <div className="stat-label">Total Chain Entries</div>
+              <div className="stat-value">{verification.totalEntries}</div>
+            </div>
           </div>
-          <div className="stat-card">
-            <div className="stat-label">Matching Your Scope</div>
-            <div className="stat-value">{total}</div>
+          <div className="stat-card stat-card-sky">
+            <div>
+              <div className="stat-label">Matching Your Scope</div>
+              <div className="stat-value">{total}</div>
+            </div>
           </div>
-          <div className="stat-card">
-            <div className="stat-label">Latest Visible Activity</div>
-            <div style={{ marginTop: 8, fontWeight: 600, fontSize: '0.95rem' }}>
-              {entries[0] ? `${entries[0].action} (#${entries[0].seq})` : 'None'}
+          <div className="stat-card stat-card-emerald">
+            <div>
+              <div className="stat-label">Latest Visible Activity</div>
+              <div style={{ marginTop: 8, fontWeight: 700, fontSize: '0.95rem' }}>
+                {entries[0] ? `${entries[0].action} (#${entries[0].seq})` : 'None'}
+              </div>
             </div>
           </div>
         </div>

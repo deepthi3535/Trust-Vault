@@ -2,11 +2,14 @@ import { useEffect, useState } from 'react';
 import {
   ArrowRight,
   FileText,
+  FolderLock,
   History,
   Lock,
+  Share2,
   ShieldAlert,
   ShieldCheck,
   Upload,
+  Users,
 } from 'lucide-react';
 import { api, ApiError, type DashboardData, type User } from './api';
 
@@ -62,7 +65,7 @@ export function DashboardPage({ user, onNavigate }: DashboardPageProps) {
             </p>
           </div>
         </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
           <button type="button" className="btn btn-primary" onClick={() => onNavigate('documents')}>
             <Upload size={15} />
             Upload Document
@@ -84,8 +87,10 @@ export function DashboardPage({ user, onNavigate }: DashboardPageProps) {
         <div className="stats-grid">
           {[1, 2, 3, 4].map((i) => (
             <div key={i} className="stat-card">
-              <div className="skeleton" style={{ width: '55%', marginBottom: 10 }} />
-              <div className="skeleton" style={{ width: '35%', height: 28 }} />
+              <div style={{ flex: 1 }}>
+                <div className="skeleton" style={{ width: '55%', marginBottom: 10 }} />
+                <div className="skeleton" style={{ width: '35%', height: 28 }} />
+              </div>
             </div>
           ))}
         </div>
@@ -93,14 +98,14 @@ export function DashboardPage({ user, onNavigate }: DashboardPageProps) {
         <>
           <div className={`alert ${data.auditStatus.valid ? 'alert-success' : 'alert-error'}`}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              {data.auditStatus.valid ? <ShieldCheck size={18} /> : <ShieldAlert size={18} />}
+              {data.auditStatus.valid ? <ShieldCheck size={20} /> : <ShieldAlert size={20} />}
               <div>
                 <strong>
                   {data.auditStatus.valid
                     ? 'Security Posture: Audit Chain Verified'
                     : `Audit Chain Tampering Detected at #${data.auditStatus.brokenAtSeq}`}
                 </strong>
-                <div style={{ fontSize: '0.8rem', opacity: 0.9 }}>
+                <div style={{ fontSize: '0.82rem', opacity: 0.9 }}>
                   {data.auditStatus.valid
                     ? `${data.auditStatus.totalEntries} immutable audit entries · Server-side Zero-Trust active`
                     : data.auditStatus.reason}
@@ -114,21 +119,44 @@ export function DashboardPage({ user, onNavigate }: DashboardPageProps) {
           </div>
 
           <div className="stats-grid">
-            <div className="stat-card">
-              <div className="stat-label">Total Accessible</div>
-              <div className="stat-value">{data.stats.totalDocuments}</div>
+            <div className="stat-card stat-card-indigo">
+              <div>
+                <div className="stat-label">Total Accessible</div>
+                <div className="stat-value">{data.stats.totalDocuments}</div>
+              </div>
+              <span className="stat-icon" style={{ background: '#eef2ff', color: '#4f46e5' }}>
+                <FileText size={20} />
+              </span>
             </div>
-            <div className="stat-card">
-              <div className="stat-label">Owned by Me</div>
-              <div className="stat-value">{data.stats.ownedDocuments}</div>
+
+            <div className="stat-card stat-card-sky">
+              <div>
+                <div className="stat-label">Owned by Me</div>
+                <div className="stat-value">{data.stats.ownedDocuments}</div>
+              </div>
+              <span className="stat-icon" style={{ background: '#e0f2fe', color: '#0284c7' }}>
+                <FolderLock size={20} />
+              </span>
             </div>
-            <div className="stat-card">
-              <div className="stat-label">Shared with Me</div>
-              <div className="stat-value">{data.stats.sharedWithMeDocuments}</div>
+
+            <div className="stat-card stat-card-emerald">
+              <div>
+                <div className="stat-label">Shared with Me</div>
+                <div className="stat-value">{data.stats.sharedWithMeDocuments}</div>
+              </div>
+              <span className="stat-icon" style={{ background: '#dcfce7', color: '#059669' }}>
+                <Share2 size={20} />
+              </span>
             </div>
-            <div className="stat-card">
-              <div className="stat-label">Active Shares Granted</div>
-              <div className="stat-value">{data.stats.activeSharesGranted}</div>
+
+            <div className="stat-card stat-card-violet">
+              <div>
+                <div className="stat-label">Active Shares</div>
+                <div className="stat-value">{data.stats.activeSharesGranted}</div>
+              </div>
+              <span className="stat-icon" style={{ background: '#f3e8ff', color: '#7c3aed' }}>
+                <Users size={20} />
+              </span>
             </div>
           </div>
 
@@ -160,9 +188,9 @@ export function DashboardPage({ user, onNavigate }: DashboardPageProps) {
                         <tr key={`${doc.id}-${doc.access}`}>
                           <td>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                              <FileText size={15} color="#94a3b8" />
+                              <FileText size={15} color="#4f46e5" />
                               <div>
-                                <div style={{ fontWeight: 500 }}>{doc.title}</div>
+                                <div style={{ fontWeight: 600 }}>{doc.title}</div>
                                 <div className="muted mono">{doc.original_filename}</div>
                               </div>
                             </div>
@@ -233,7 +261,7 @@ export function DashboardPage({ user, onNavigate }: DashboardPageProps) {
                             </span>
                           </td>
                           <td>
-                            <div style={{ fontSize: '0.82rem' }}>{entry.actor_email}</div>
+                            <div style={{ fontSize: '0.84rem', fontWeight: 500 }}>{entry.actor_email}</div>
                             {entry.document_title && (
                               <div className="muted" style={{ fontSize: '0.76rem' }}>
                                 <Lock size={11} style={{ verticalAlign: 'middle', marginRight: 4 }} />

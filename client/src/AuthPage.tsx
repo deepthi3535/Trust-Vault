@@ -3,6 +3,8 @@ import { Eye, EyeOff, Lock, ShieldCheck } from 'lucide-react';
 import { api, ApiError, type User } from './api';
 
 interface AuthPageProps {
+  mode: 'login' | 'register';
+  onSwitchMode: (mode: 'login' | 'register') => void;
   onAuthenticated: (user: User) => void;
 }
 
@@ -17,12 +19,11 @@ function getPasswordStrength(password: string): { label: string; color: string; 
 
   if (score <= 1) return { label: 'Weak', color: '#ef4444', pct: 25 };
   if (score <= 2) return { label: 'Fair', color: '#f59e0b', pct: 50 };
-  if (score <= 3) return { label: 'Good', color: '#4f7dff', pct: 75 };
-  return { label: 'Strong', color: '#22c55e', pct: 100 };
+  if (score <= 3) return { label: 'Good', color: '#3b82f6', pct: 75 };
+  return { label: 'Strong', color: '#10b981', pct: 100 };
 }
 
-export function AuthPage({ onAuthenticated }: AuthPageProps) {
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+export function AuthPage({ mode, onSwitchMode, onAuthenticated }: AuthPageProps) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -64,163 +65,180 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
   }
 
   return (
-    <div className="auth-wrap">
-      <div className="card auth-card">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+    <div className="auth-page">
+      <div className="auth-header">
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
           <span className="brand-badge">
             <ShieldCheck size={19} />
           </span>
-          <div>
-            <h1 style={{ margin: 0, fontSize: '1.25rem', letterSpacing: '-0.02em' }}>TrustVault</h1>
-            <div className="muted" style={{ fontSize: '0.8rem' }}>
-              Zero-Trust Document Sharing Platform
-            </div>
-          </div>
+          <span className="brand-wordmark" style={{ fontSize: '1.35rem' }}>
+            Docu<span className="brand-wordmark-accent">Shield</span>
+          </span>
         </div>
 
-        <div className="security-strip">
-          <Lock size={14} />
-          <span>Server-enforced RBAC · Immediate revocation · SHA-256 audit chain</span>
-        </div>
+        <h1>{mode === 'login' ? 'Welcome Back' : 'Create Your Account'}</h1>
+        <p className="muted" style={{ margin: 0 }}>
+          {mode === 'login'
+            ? 'Sign in to access your encrypted vault and shared documents.'
+            : 'Join DocuShield to share confidential documents with Zero-Trust control.'}
+        </p>
+      </div>
 
+      <div className={`auth-card ${mode === 'register' ? 'auth-card-wide' : ''}`}>
         {error && (
           <div className="alert alert-error" role="alert">
             {error}
           </div>
         )}
 
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          {mode === 'register' && (
+        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 15 }}>
+          {mode === 'register' ? (
+            <div className="auth-two-col">
+              <div className="field">
+                <label htmlFor="auth-name">Full Name</label>
+                <input
+                  id="auth-name"
+                  className="input"
+                  type="text"
+                  required
+                  autoComplete="name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Ada Lovelace"
+                />
+              </div>
+
+              <div className="field">
+                <label htmlFor="auth-email">Email</label>
+                <input
+                  id="auth-email"
+                  className="input"
+                  type="email"
+                  required
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@company.com"
+                />
+              </div>
+            </div>
+          ) : (
             <div className="field">
-              <label htmlFor="auth-name">Full name</label>
+              <label htmlFor="auth-email">Email</label>
               <input
-                id="auth-name"
+                id="auth-email"
                 className="input"
-                type="text"
+                type="email"
                 required
-                autoComplete="name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Ada Lovelace"
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@company.com"
               />
             </div>
           )}
 
-          <div className="field">
-            <label htmlFor="auth-email">Work or personal email</label>
-            <input
-              id="auth-email"
-              className="input"
-              type="email"
-              required
-              autoComplete="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@company.com"
-            />
-          </div>
-
-          <div className="field">
-            <label htmlFor="auth-password">Password</label>
-            <div className="input-with-btn">
-              <input
-                id="auth-password"
-                className="input"
-                type={showPassword ? 'text' : 'password'}
-                required
-                minLength={8}
-                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Minimum 8 characters"
-              />
-              <button
-                type="button"
-                className="eye-btn"
-                aria-label={showPassword ? 'Hide password' : 'Show password'}
-                onClick={() => setShowPassword((v) => !v)}
-              >
-                {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-              </button>
-            </div>
-            {mode === 'register' && password.length > 0 && (
-              <div>
-                <div className="strength-bar">
-                  <div
-                    className="strength-fill"
-                    style={{ width: `${strength.pct}%`, background: strength.color }}
-                  />
+          <div className={mode === 'register' ? 'auth-two-col' : ''}>
+            <div className="field">
+              <label htmlFor="auth-password">Password</label>
+              <div className="input-with-btn">
+                <input
+                  id="auth-password"
+                  className="input"
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  minLength={8}
+                  autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Minimum 8 characters"
+                />
+                <button
+                  type="button"
+                  className="eye-btn"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  onClick={() => setShowPassword((v) => !v)}
+                >
+                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
+              {mode === 'register' && password.length > 0 && (
+                <div>
+                  <div className="strength-bar">
+                    <div
+                      className="strength-fill"
+                      style={{ width: `${strength.pct}%`, background: strength.color }}
+                    />
+                  </div>
+                  <div style={{ fontSize: '0.74rem', fontWeight: 600, color: strength.color, marginTop: 3 }}>
+                    Strength: {strength.label}
+                  </div>
                 </div>
-                <div style={{ fontSize: '0.74rem', color: strength.color, marginTop: 3 }}>
-                  Strength: {strength.label}
+              )}
+            </div>
+
+            {mode === 'register' && (
+              <div className="field">
+                <label htmlFor="auth-confirm">Confirm Password</label>
+                <div className="input-with-btn">
+                  <input
+                    id="auth-confirm"
+                    className="input"
+                    type={showConfirm ? 'text' : 'password'}
+                    required
+                    minLength={8}
+                    autoComplete="new-password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Re-enter password"
+                  />
+                  <button
+                    type="button"
+                    className="eye-btn"
+                    aria-label={showConfirm ? 'Hide confirm password' : 'Show confirm password'}
+                    onClick={() => setShowConfirm((v) => !v)}
+                  >
+                    {showConfirm ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
                 </div>
               </div>
             )}
           </div>
 
-          {mode === 'register' && (
-            <div className="field">
-              <label htmlFor="auth-confirm">Confirm password</label>
-              <div className="input-with-btn">
-                <input
-                  id="auth-confirm"
-                  className="input"
-                  type={showConfirm ? 'text' : 'password'}
-                  required
-                  minLength={8}
-                  autoComplete="new-password"
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="Re-enter password"
-                />
-                <button
-                  type="button"
-                  className="eye-btn"
-                  aria-label={showConfirm ? 'Hide confirm password' : 'Show confirm password'}
-                  onClick={() => setShowConfirm((v) => !v)}
-                >
-                  {showConfirm ? <EyeOff size={16} /> : <Eye size={16} />}
-                </button>
-              </div>
-            </div>
-          )}
-
-          <button className="btn btn-primary" type="submit" disabled={busy} style={{ marginTop: 6 }}>
+          <button className="btn btn-primary" type="submit" disabled={busy} style={{ marginTop: 6, padding: '11px 16px' }}>
             <Lock size={15} />
             {busy
               ? mode === 'login'
-                ? 'Signing in...'
-                : 'Creating account...'
+                ? 'Signing In...'
+                : 'Creating Account...'
               : mode === 'login'
-                ? 'Sign in to TrustVault'
-                : 'Create secure account'}
+                ? 'Login'
+                : 'Create Account'}
           </button>
         </form>
 
-        <div
-          style={{
-            marginTop: 18,
-            paddingTop: 14,
-            borderTop: '1px solid var(--border)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 8,
-          }}
-        >
+        <div style={{ marginTop: 18, textAlign: 'center', fontSize: '0.88rem' }}>
           <span className="muted">
-            {mode === 'login' ? 'New to TrustVault?' : 'Already have an account?'}
+            {mode === 'login' ? "Don't have an account? " : 'Already have an account? '}
           </span>
           <button
             type="button"
-            className="btn btn-sm"
+            style={{
+              background: 'transparent',
+              border: 'none',
+              color: 'var(--primary)',
+              fontWeight: 700,
+              cursor: 'pointer',
+              padding: 0,
+              fontSize: '0.88rem',
+            }}
             onClick={() => {
-              setMode(mode === 'login' ? 'register' : 'login');
               setError(null);
               setConfirmPassword('');
+              onSwitchMode(mode === 'login' ? 'register' : 'login');
             }}
           >
-            {mode === 'login' ? 'Create account' : 'Sign in'}
+            {mode === 'login' ? 'Register here' : 'Login here'}
           </button>
         </div>
       </div>

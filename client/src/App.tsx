@@ -18,7 +18,10 @@ import { AuditPage } from './AuditPage';
 import { AuthPage } from './AuthPage';
 import { DashboardPage, type NavRoute } from './DashboardPage';
 import { DocumentsPage } from './DocumentsPage';
+import { HomePage } from './HomePage';
 import { ProfileSettingsPage } from './ProfileSettingsPage';
+
+type PublicPage = 'home' | 'login' | 'register';
 
 function extractShareTokenFromPath(): string | null {
   const match = window.location.pathname.match(/^\/share\/([a-f0-9]+)$/i);
@@ -138,6 +141,9 @@ function ShareLinkPage({ token, onBack }: { token: string; onBack: () => void })
 export function App() {
   const [user, setUser] = useState<User | null>(null);
   const [checkingAuth, setCheckingAuth] = useState(true);
+  const [publicPage, setPublicPage] = useState<PublicPage>(() =>
+    extractShareTokenFromPath() ? 'login' : 'home'
+  );
   const [route, setRoute] = useState<NavRoute>('dashboard');
   const [auditDocId, setAuditDocId] = useState<string | null>(null);
   const [shareToken, setShareToken] = useState<string | null>(() => extractShareTokenFromPath());
@@ -167,19 +173,128 @@ export function App() {
     await api.logout().catch(() => undefined);
     setUser(null);
     setRoute('dashboard');
+    setPublicPage('home');
     setMobileMenuOpen(false);
   }
 
   if (checkingAuth) {
     return (
-      <div className="auth-wrap">
+      <div className="auth-page">
         <div className="muted">Verifying secure session...</div>
       </div>
     );
   }
 
   if (!user) {
-    return <AuthPage onAuthenticated={(u) => setUser(u)} />;
+    return (
+      <div>
+        <header className="top-navbar">
+          <button
+            type="button"
+            className="brand-link"
+            onClick={() => {
+              setPublicPage('home');
+              setMobileMenuOpen(false);
+            }}
+          >
+            <span className="brand-badge">
+              <ShieldCheck size={19} />
+            </span>
+            <span className="brand-wordmark">
+              Docu<span className="brand-wordmark-accent">Shield</span>
+            </span>
+          </button>
+
+          <nav className="top-nav-links" aria-label="Public navigation">
+            <button
+              type="button"
+              className={`top-nav-item ${publicPage === 'home' ? 'active' : ''}`}
+              onClick={() => setPublicPage('home')}
+            >
+              Home
+            </button>
+            <a className="top-nav-item" href="#security" onClick={() => setPublicPage('home')}>
+              Security Guarantees
+            </a>
+          </nav>
+
+          <div className="top-nav-actions">
+            <button
+              type="button"
+              className="top-nav-item"
+              onClick={() => setPublicPage('login')}
+            >
+              Login
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              style={{ padding: '9px 16px', fontSize: '0.86rem' }}
+              onClick={() => setPublicPage('register')}
+            >
+              Get Started
+            </button>
+          </div>
+
+          <button
+            type="button"
+            className="btn btn-sm mobile-menu-btn"
+            aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}
+            onClick={() => setMobileMenuOpen((v) => !v)}
+          >
+            {mobileMenuOpen ? <X size={16} /> : <Menu size={16} />}
+          </button>
+        </header>
+
+        {mobileMenuOpen && (
+          <div className="mobile-drawer">
+            <button
+              type="button"
+              className="nav-item"
+              onClick={() => {
+                setPublicPage('home');
+                setMobileMenuOpen(false);
+              }}
+            >
+              Home
+            </button>
+            <button
+              type="button"
+              className="nav-item"
+              onClick={() => {
+                setPublicPage('login');
+                setMobileMenuOpen(false);
+              }}
+            >
+              Login
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                setPublicPage('register');
+                setMobileMenuOpen(false);
+              }}
+            >
+              Get Started
+            </button>
+          </div>
+        )}
+
+        {publicPage === 'home' ? (
+          <HomePage
+            onLogin={() => setPublicPage('login')}
+            onRegister={() => setPublicPage('register')}
+          />
+        ) : (
+          <AuthPage
+            mode={publicPage}
+            onSwitchMode={(next) => setPublicPage(next)}
+            onAuthenticated={(u) => setUser(u)}
+          />
+        )}
+      </div>
+    );
   }
 
   const navItems: Array<{ id: NavRoute; label: string; icon: JSX.Element }> = [
@@ -192,113 +307,117 @@ export function App() {
   ];
 
   return (
-    <div className="layout">
-      <div
-        className={`drawer-backdrop ${mobileMenuOpen ? 'open' : ''}`}
-        onClick={() => setMobileMenuOpen(false)}
-      />
+    <div>
+      <header className="top-navbar">
+        <button type="button" className="brand-link" onClick={() => navigate('dashboard')}>
+          <span className="brand-badge">
+            <ShieldCheck size={19} />
+          </span>
+          <span className="brand-wordmark">
+            Docu<span className="brand-wordmark-accent">Shield</span>
+          </span>
+        </button>
 
-      <aside className={`sidebar ${mobileMenuOpen ? 'open' : ''}`} aria-label="Main navigation">
-        <div>
-          <div className="sidebar-brand" onClick={() => navigate('dashboard')}>
-            <span className="brand-badge">
-              <ShieldCheck size={18} />
-            </span>
-            <div>
-              <div className="brand-title">TrustVault</div>
-              <div className="brand-sub">Zero-Trust Vault</div>
-            </div>
-          </div>
+        <nav className="top-nav-links" aria-label="Primary navigation">
+          {navItems.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={`top-nav-item ${!shareToken && route === item.id ? 'active' : ''}`}
+              aria-current={!shareToken && route === item.id ? 'page' : undefined}
+              onClick={() => navigate(item.id)}
+            >
+              {item.icon}
+              <span>{item.label}</span>
+            </button>
+          ))}
+        </nav>
 
-          <nav className="nav-group">
-            {navItems.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className={`nav-item ${!shareToken && route === item.id ? 'active' : ''}`}
-                aria-current={!shareToken && route === item.id ? 'page' : undefined}
-                onClick={() => navigate(item.id)}
-              >
-                {item.icon}
-                <span>{item.label}</span>
-              </button>
-            ))}
-          </nav>
-        </div>
-
-        <div className="sidebar-footer">
-          <div className="user-summary">
-            <span className="avatar">{getInitials(user.name)}</span>
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontSize: '0.84rem', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {user.name}
-              </div>
-              <div className="muted" style={{ fontSize: '0.74rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {user.email}
-              </div>
-            </div>
-          </div>
-          <button type="button" className="nav-item" onClick={handleLogout}>
-            <LogOut size={16} />
-            <span>Sign Out</span>
-          </button>
-        </div>
-      </aside>
-
-      <div className="content-area">
-        <header className="mobile-topbar">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span className="brand-badge" style={{ width: 28, height: 28 }}>
-              <ShieldCheck size={15} />
-            </span>
-            <strong>TrustVault</strong>
-          </div>
+        <div className="top-nav-actions">
           <button
             type="button"
-            className="btn btn-sm"
-            aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}
-            onClick={() => setMobileMenuOpen((v) => !v)}
+            className="top-nav-item"
+            onClick={() => navigate('profile')}
+            title={user.email}
           >
-            {mobileMenuOpen ? <X size={16} /> : <Menu size={16} />}
+            <span className="avatar" style={{ width: 28, height: 28, fontSize: '0.72rem' }}>
+              {getInitials(user.name)}
+            </span>
+            <span style={{ maxWidth: 130, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {user.name}
+            </span>
           </button>
-        </header>
+          <button type="button" className="btn btn-sm btn-danger" onClick={handleLogout}>
+            <LogOut size={14} />
+            Sign Out
+          </button>
+        </div>
 
-        <main className="main-container">
-          {shareToken ? (
-            <ShareLinkPage token={shareToken} onBack={() => navigate('shared')} />
-          ) : route === 'dashboard' ? (
-            <DashboardPage user={user} onNavigate={navigate} />
-          ) : route === 'documents' ? (
-            <DocumentsPage
-              mode="owned"
-              onOpenDocAudit={(docId) => {
-                setAuditDocId(docId);
-                setRoute('audit');
-              }}
-            />
-          ) : route === 'shared' ? (
-            <DocumentsPage
-              mode="shared"
-              onOpenDocAudit={(docId) => {
-                setAuditDocId(docId);
-                setRoute('audit');
-              }}
-            />
-          ) : route === 'audit' ? (
-            <AuditPage
-              initialDocumentId={auditDocId}
-              onClearDocumentFilter={() => setAuditDocId(null)}
-            />
-          ) : (
-            <ProfileSettingsPage
-              mode={route === 'profile' ? 'profile' : 'settings'}
-              user={user}
-              onUserUpdated={(updated) => setUser(updated)}
-              onLogout={handleLogout}
-            />
-          )}
-        </main>
-      </div>
+        <button
+          type="button"
+          className="btn btn-sm mobile-menu-btn"
+          aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}
+          onClick={() => setMobileMenuOpen((v) => !v)}
+        >
+          {mobileMenuOpen ? <X size={16} /> : <Menu size={16} />}
+        </button>
+      </header>
+
+      {mobileMenuOpen && (
+        <div className="mobile-drawer">
+          {navItems.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={`nav-item ${!shareToken && route === item.id ? 'active' : ''}`}
+              onClick={() => navigate(item.id)}
+            >
+              {item.icon}
+              <span>{item.label}</span>
+            </button>
+          ))}
+          <button type="button" className="btn btn-danger" onClick={handleLogout}>
+            <LogOut size={15} />
+            Sign Out
+          </button>
+        </div>
+      )}
+
+      <main className="main-container">
+        {shareToken ? (
+          <ShareLinkPage token={shareToken} onBack={() => navigate('shared')} />
+        ) : route === 'dashboard' ? (
+          <DashboardPage user={user} onNavigate={navigate} />
+        ) : route === 'documents' ? (
+          <DocumentsPage
+            mode="owned"
+            onOpenDocAudit={(docId) => {
+              setAuditDocId(docId);
+              setRoute('audit');
+            }}
+          />
+        ) : route === 'shared' ? (
+          <DocumentsPage
+            mode="shared"
+            onOpenDocAudit={(docId) => {
+              setAuditDocId(docId);
+              setRoute('audit');
+            }}
+          />
+        ) : route === 'audit' ? (
+          <AuditPage
+            initialDocumentId={auditDocId}
+            onClearDocumentFilter={() => setAuditDocId(null)}
+          />
+        ) : (
+          <ProfileSettingsPage
+            mode={route === 'profile' ? 'profile' : 'settings'}
+            user={user}
+            onUserUpdated={(updated) => setUser(updated)}
+            onLogout={handleLogout}
+          />
+        )}
+      </main>
     </div>
   );
 }
