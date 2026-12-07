@@ -1,29 +1,50 @@
 # AI Prompts & Engineering Log (`PROMPTS.md`)
 
-> Keep updating this file honestly as you continue working on, testing, and deploying TrustVault. Recording where AI-generated code or assumptions were wrong—and how you caught and fixed them—is explicitly graded.
+> Honest record of AI-assisted engineering, issues caught during review/testing/deployment, and how each was resolved.
 
 ---
 
-## Session 1 — Architecture, Implementation & Verification
+## Session 1 — Initial MVP Architecture, Testing & Render Setup
 
 ### 1. Native `node:sqlite` + Vitest Module Resolution Failure
-- **What happened:** The AI chose Node 24's built-in `node:sqlite` (`import { DatabaseSync } from 'node:sqlite'`) for zero-setup SQLite fallback so no native C++ compilation would be required. When running `npm test` with Vitest 2.1.9, Vite's SSR resolver stripped the `node:` prefix and threw `Error: Failed to load url sqlite (resolved id: sqlite)`.
-- **How it was caught & fixed:** Caught immediately when running `vitest run`. Fixed in `server/src/db/sqlite.ts` by loading `node:sqlite` via `createRequire(import.meta.url)('node:sqlite')` (keeping only TypeScript `import type` at the top) so Vitest does not try to bundle the Node built-in.
+- **What happened:** The AI selected Node 24's built-in `node:sqlite` (`import { DatabaseSync } from 'node:sqlite'`) for zero-setup local SQLite fallback. Running `vitest run` failed immediately with `Error: Failed to load url sqlite (resolved id: sqlite)` because Vitest 2.1.9's SSR resolver stripped the `node:` prefix.
+- **How it was caught & fixed:** Caught by running `npm test`. Fixed in `server/src/db/sqlite.ts` by loading `node:sqlite` via `createRequire(import.meta.url)('node:sqlite')` while keeping only `import type` at the top.
 
 ### 2. Async Transaction Serialization on a Single SQLite Handle
-- **What happened:** While designing the SQLite driver wrapper (`SqliteDbClient.transaction`), `tx.query` and `tx.execute` are `async` functions. If two concurrent HTTP requests enter `transaction()` on the same `DatabaseSync` connection and yield at an `await`, SQLite throws `cannot start a transaction within a transaction`.
-- **How it was caught & fixed:** Identified during design review and verified with an 8-way parallel `GET /api/documents/:id/view` concurrency test in `server/src/tests/security.test.ts`. Fixed by adding an async promise mutex (`txChain`) inside `SqliteDbClient.transaction` so transactions execute strictly sequentially on the single SQLite handle, mirroring PostgreSQL's `LOCK TABLE audit_logs IN EXCLUSIVE MODE`.
+- **What happened:** Because `SqliteDbClient` executes `async` callbacks inside `transaction()`, two concurrent requests awaiting DB calls on the same `DatabaseSync` connection would overlap `BEGIN IMMEDIATE` and throw `cannot start a transaction within a transaction`.
+- **How it was caught & fixed:** Identified during concurrency review and verified with parallel requests in `server/src/tests/security.test.ts`. Fixed by adding an async promise mutex (`txChain`) inside `SqliteDbClient.transaction`.
 
-### 3. Client Package Version Mismatch (`@types/react-dom`)
-- **What happened:** Initial `client/package.json` specified `@types/react-dom@^18.3.15`, which does not exist in the npm registry (`ETARGET`).
-- **How it was caught & fixed:** Caught during `npm install` in `client/`, updated to `@types/react-dom@^18.3.1` and `@types/react@^18.3.12`, and verified `npm run build` succeeded cleanly.
+### 3. Client Dependency Version Error (`@types/react-dom`)
+- **What happened:** Initial `client/package.json` specified `@types/react-dom@^18.3.15`, which failed `npm install` with `ETARGET`.
+- **How it was caught & fixed:** Caught during `npm install`, corrected to `@types/react-dom@^18.3.1` and `@types/react@^18.3.12`.
 
-### 4. Stored XSS Risk on Inline Document Viewing & Reverse-Proxy Cookie Flags
-- **What happened / Preventive fixes:**
-  - Serving uploaded `.html` or `.svg` files inline on the same origin would allow Stored XSS. Fixed in `sendProtectedDocument` (`server/src/routes/documents.ts`) by downgrading active/scriptable MIME types to `text/plain; charset=utf-8` and adding `Content-Security-Policy: default-src 'none'; sandbox` + `X-Content-Type-Options: nosniff`.
-  - Setting `Secure` unconditionally in `NODE_ENV=production` breaks local HTTP production smoke-tests. Fixed in `shouldUseSecureCookie` (`server/src/middleware/auth.ts`) to check `req.secure || req.headers['x-forwarded-proto'] === 'https'` (with `app.set('trust proxy', 1)`), and configurable `COOKIE_SECURE`.
+### 4. Windows Vite Dev Server `EACCES ::1:5173`
+- **What happened:** Running `npm run dev` in `client/` failed on Windows with `Error: listen EACCES: permission denied ::1:5173` due to IPv6 localhost binding / Hyper-V reserved port ranges.
+- **How it was caught & fixed:** Caught when running the local dev server; updated `client/vite.config.ts` to bind `host: '127.0.0.1'`, `port: 3000`, `strictPort: false`.
 
-### 5. Things Still Left for Manual Verification / Deployment
-- [ ] Configure a live PostgreSQL instance (e.g., Render / Neon / Supabase) and run the test/smoke flow against PostgreSQL to verify `BYTEA`, `BIGINT`, and PL/pgSQL triggers end-to-end in production.
-- [ ] Deploy to public URL, then test in a private browser window on a separate device (login, upload, share `view` vs `download`, revoke, verify audit trail & chain verification).
-- [ ] Replace or upgrade `multer@1.x` to `2.x` if desired after verifying `@types/multer` compatibility.
+### 5. Render Build `NODE_ENV=production` Skipping `devDependencies`
+- **What happened:** `render.yaml` sets `NODE_ENV=production` in `envVars`, which causes `npm install` during Render's build phase to omit `devDependencies` (`typescript`, `vite`), failing the build.
+- **How it was caught & fixed:** Caught while preparing Render Blueprint deployment; updated `render.yaml` `buildCommand` to pass `--include=dev` and pinned `"engines": { "node": ">=22.0.0" }` in root `package.json`.
+
+---
+
+## Session 2 — Security Hardening, Complete Features & UI Upgrade
+
+### 6. Permission Update (`PATCH`) Token Handling Inconsistency (`404` vs `403`)
+- **What happened:** When adding `PATCH /api/documents/:id/shares/:target` to update share permissions (`view` <-> `download`) and rotate `share_token`, the initial implementation updated `share_token` in place on the existing `document_shares` row. When `TEST 3 & TEST 4` tested the old `token1` after downgrading permission, `GET /api/shares/${token1}/download` returned `404` instead of `403` because `token1` had been overwritten rather than marked revoked.
+- **How it was caught & fixed:** Caught by the automated Vitest run (`AssertionError: expected 404 to be 403`). Fixed `PATCH /api/documents/:id/shares/:target` in `server/src/routes/documents.ts` to mark the previous share row `revoked_at = now` and insert a new share row with the updated permission and fresh `share_token`—matching `POST /shares` and preserving full revocation history (`403` + `access_denied` log on stale token reuse).
+
+### 7. Binary `.docx` Auto-Download Risk in Inline Viewer
+- **What happened:** During manual browser testing with a `.docx` file, opening `<iframe src="/api/documents/:id/view">` in Chrome would trigger a browser file save dialog because Chrome lacks a native `.docx` inline renderer.
+- **How it was caught & fixed:** Caught during manual testing and fixed in `client/src/ViewerModal.tsx` and `client/src/App.tsx`: `ViewerModal` now checks `isInlinePreviewSupported(mimeType)` and renders a verified metadata/SHA-256 preview card for binary Office formats instead of loading them inside an `<iframe>`, while still enforcing `403` on `/download` on the server.
+
+### 8. Server-Side Upload Validation & Magic-Byte Enforcement
+- **What happened:** The initial `POST /api/documents` endpoint trusted the client's `file.mimetype` header and accepted any extension, including executables or spoofed PDFs.
+- **How it was caught & fixed:** Added `server/src/services/fileValidation.ts` to reject empty files, block executable extensions (`.exe`, `.bat`, `.ps1`, `.sh`, etc.) and PE/ELF binary headers, verify magic bytes for PDF/PNG/JPEG/GIF/WebP/Office OpenXML, and assign server-generated `storage_key`s (`${docId}${ext}`). Updated test fixtures in `security.test.ts` to use genuine `%PDF-1.4` headers and added negative tests for spoofed PDFs and executables.
+
+---
+
+## Remaining Manual Verification Checklist
+- [ ] Push updated code to private GitHub repo and confirm Render builds and runs migration `v2` (`add_profile_session_and_storage_metadata`) cleanly against live PostgreSQL.
+- [ ] Test all flows in a private/incognito browser window on the live Render URL across two independent accounts.
+- [ ] Keep GitHub repository private until the permitted deadline, then switch to public and submit links.

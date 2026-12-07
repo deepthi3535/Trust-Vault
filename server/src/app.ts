@@ -8,12 +8,15 @@ import multer from 'multer';
 import type { DbClient } from './db/types.js';
 import { createAuditRouter } from './routes/audit.js';
 import { createAuthRouter } from './routes/auth.js';
+import { createDashboardRouter } from './routes/dashboard.js';
 import { createDocumentsRouter } from './routes/documents.js';
+import { createProfileRouter } from './routes/profile.js';
 import { createSharesRouter } from './routes/shares.js';
 import { hashPassword } from './services/security.js';
 
 export interface CreateAppOptions {
   staticDir?: string;
+  disableRateLimit?: boolean;
 }
 
 export function createApp(db: DbClient, options: CreateAppOptions = {}): express.Express {
@@ -37,6 +40,30 @@ export function createApp(db: DbClient, options: CreateAppOptions = {}): express
     })
   );
 
+  // Strict allowlisted CORS when CORS_ORIGIN is configured
+  const allowedOrigins = (process.env.CORS_ORIGIN || '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+
+  if (allowedOrigins.length > 0) {
+    app.use((req, res, next) => {
+      const origin = req.headers.origin;
+      if (origin && allowedOrigins.includes(origin)) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Vary', 'Origin');
+        res.setHeader('Access-Control-Allow-Credentials', 'true');
+        res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,DELETE,OPTIONS');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+      }
+      if (req.method === 'OPTIONS') {
+        res.status(204).end();
+        return;
+      }
+      next();
+    });
+  }
+
   app.use(express.json({ limit: '1mb' }));
   app.use(cookieParser());
 
@@ -49,7 +76,9 @@ export function createApp(db: DbClient, options: CreateAppOptions = {}): express
     }
   });
 
-  app.use('/api/auth', createAuthRouter(db));
+  app.use('/api/auth', createAuthRouter(db, { disableRateLimit: options.disableRateLimit }));
+  app.use('/api/dashboard', createDashboardRouter(db));
+  app.use('/api/profile', createProfileRouter(db, { disableRateLimit: options.disableRateLimit }));
   app.use('/api/documents', createDocumentsRouter(db));
   app.use('/api/shares', createSharesRouter(db));
   app.use('/api/audit', createAuditRouter(db));
@@ -97,8 +126,8 @@ export async function ensureSeededAdmin(db: DbClient): Promise<void> {
 
   const passwordHash = await hashPassword(adminPassword);
   await db.execute(
-    `INSERT INTO users (id, email, name, password_hash, role, created_at)
-     VALUES ($1, $2, $3, $4, 'admin', $5)`,
+    `INSERT INTO users (id, email, name, password_hash, role, status, created_at)
+     VALUES ($1, $2, $3, $4, 'admin', 'active', $5)`,
     [crypto.randomUUID(), adminEmail, 'System Admin', passwordHash, new Date().toISOString()]
   );
 }

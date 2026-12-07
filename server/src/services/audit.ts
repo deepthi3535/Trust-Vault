@@ -4,13 +4,18 @@ import type { DbClient, DbExecutor } from '../db/types.js';
 export type AuditAction =
   | 'register'
   | 'login'
+  | 'login_failed'
   | 'logout'
   | 'upload'
   | 'share'
+  | 'permission_change'
   | 'revoke'
   | 'view'
   | 'download'
   | 'delete'
+  | 'profile_update'
+  | 'password_change'
+  | 'session_revoke'
   | 'access_denied';
 
 export interface AuditInput {

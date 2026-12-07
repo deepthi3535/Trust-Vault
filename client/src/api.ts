@@ -3,6 +3,8 @@ export interface User {
   email: string;
   name: string;
   role: 'user' | 'admin';
+  status: string;
+  created_at: string;
 }
 
 export interface OwnedDocument {
@@ -13,6 +15,7 @@ export interface OwnedDocument {
   mime_type: string;
   size_bytes: number;
   sha256: string;
+  storage_key?: string;
   created_at: string;
   updated_at: string;
   active_share_count: number;
@@ -72,6 +75,46 @@ export interface AuditVerification {
   reason: string | null;
 }
 
+export interface DashboardData {
+  stats: {
+    totalDocuments: number;
+    ownedDocuments: number;
+    sharedWithMeDocuments: number;
+    activeSharesGranted: number;
+  };
+  recentDocuments: Array<{
+    id: string;
+    title: string;
+    original_filename: string;
+    mime_type: string;
+    size_bytes: number;
+    access: 'owner' | 'view' | 'download';
+    owner_email?: string;
+    timestamp: string;
+  }>;
+  recentActivity: AuditEntry[];
+  auditStatus: AuditVerification;
+}
+
+export interface ProfileData {
+  user: User;
+  stats: {
+    ownedDocuments: number;
+    sharedWithMeDocuments: number;
+    sharedByMeDocuments: number;
+  };
+  recentActivity: AuditEntry[];
+}
+
+export interface SessionInfo {
+  id: string;
+  ip_address: string;
+  user_agent: string;
+  created_at: string;
+  expires_at: string;
+  is_current: boolean;
+}
+
 class ApiError extends Error {
   constructor(
     message: string,
@@ -116,8 +159,45 @@ export const api = {
       method: 'POST',
     }),
 
-  listDocuments: () =>
-    request<{ owned: OwnedDocument[]; shared: SharedDocument[] }>('/api/documents'),
+  getDashboard: () => request<DashboardData>('/api/dashboard'),
+
+  getProfile: () => request<ProfileData>('/api/profile'),
+
+  updateProfile: (payload: { name: string }) =>
+    request<{ user: User }>('/api/profile', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+
+  changePassword: (payload: { currentPassword: string; newPassword: string }) =>
+    request<{ ok: boolean; revokedOtherSessions: number }>('/api/profile/password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+
+  getSessions: () => request<{ sessions: SessionInfo[] }>('/api/profile/sessions'),
+
+  revokeSession: (publicId: string) =>
+    request<{ ok: boolean }>(`/api/profile/sessions/${encodeURIComponent(publicId)}`, {
+      method: 'DELETE',
+    }),
+
+  revokeOtherSessions: () =>
+    request<{ ok: boolean; revokedCount: number }>('/api/profile/sessions/revoke-others', {
+      method: 'POST',
+    }),
+
+  listDocuments: (params?: { search?: string; type?: string; sharing?: string; sort?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.search) qs.set('search', params.search);
+    if (params?.type && params.type !== 'all') qs.set('type', params.type);
+    if (params?.sharing && params.sharing !== 'all') qs.set('sharing', params.sharing);
+    if (params?.sort) qs.set('sort', params.sort);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<{ owned: OwnedDocument[]; shared: SharedDocument[] }>(`/api/documents${suffix}`);
+  },
 
   uploadDocument: (file: File, title?: string) => {
     const form = new FormData();
@@ -130,13 +210,6 @@ export const api = {
       body: form,
     });
   },
-
-  getDocument: (id: string) =>
-    request<{
-      document: OwnedDocument;
-      access: 'owner' | 'admin' | 'view' | 'download';
-      shares: DocumentShare[];
-    }>(`/api/documents/${encodeURIComponent(id)}`),
 
   deleteDocument: (id: string) =>
     request<{ deleted: boolean }>(`/api/documents/${encodeURIComponent(id)}`, {
@@ -153,6 +226,20 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  updateSharePermission: (
+    documentId: string,
+    userIdOrShareId: string,
+    permission: 'view' | 'download'
+  ) =>
+    request<{ share: DocumentShare }>(
+      `/api/documents/${encodeURIComponent(documentId)}/shares/${encodeURIComponent(userIdOrShareId)}`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ permission }),
+      }
+    ),
+
   revokeShare: (documentId: string, userIdOrShareId: string) =>
     request<{ revoked: boolean }>(
       `/api/documents/${encodeURIComponent(documentId)}/shares/${encodeURIComponent(userIdOrShareId)}`,
@@ -164,15 +251,27 @@ export const api = {
       `/api/shares/${encodeURIComponent(token)}`
     ),
 
-  getDocumentAudit: (documentId: string) =>
-    request<{ entries: AuditEntry[] }>(`/api/documents/${encodeURIComponent(documentId)}/audit`),
-
-  getAuditLog: (params?: { action?: string; documentId?: string }) => {
+  getAuditLog: (params?: {
+    action?: string;
+    documentId?: string;
+    search?: string;
+    page?: number;
+    pageSize?: number;
+  }) => {
     const qs = new URLSearchParams();
     if (params?.action) qs.set('action', params.action);
     if (params?.documentId) qs.set('documentId', params.documentId);
+    if (params?.search) qs.set('search', params.search);
+    if (params?.page) qs.set('page', String(params.page));
+    if (params?.pageSize) qs.set('pageSize', String(params.pageSize));
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
-    return request<{ entries: AuditEntry[] }>(`/api/audit${suffix}`);
+    return request<{
+      entries: AuditEntry[];
+      total: number;
+      page: number;
+      pageSize: number;
+      totalPages: number;
+    }>(`/api/audit${suffix}`);
   },
 
   verifyAuditChain: () => request<AuditVerification>('/api/audit/verify'),

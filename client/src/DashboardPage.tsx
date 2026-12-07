@@ -1,0 +1,256 @@
+import { useEffect, useState } from 'react';
+import {
+  ArrowRight,
+  FileText,
+  History,
+  Lock,
+  ShieldAlert,
+  ShieldCheck,
+  Upload,
+} from 'lucide-react';
+import { api, ApiError, type DashboardData, type User } from './api';
+
+export type NavRoute = 'dashboard' | 'documents' | 'shared' | 'audit' | 'profile' | 'settings';
+
+interface DashboardPageProps {
+  user: User;
+  onNavigate: (route: NavRoute) => void;
+}
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'U';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+export function DashboardPage({ user, onNavigate }: DashboardPageProps) {
+  const [data, setData] = useState<DashboardData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    api
+      .getDashboard()
+      .then((res) => {
+        if (!active) return;
+        setData(res);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setError(err instanceof ApiError ? err.message : 'Failed to load dashboard');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  return (
+    <div>
+      <div className="page-header">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+          <span className="avatar avatar-lg">{getInitials(user.name)}</span>
+          <div>
+            <h1 className="page-title">Welcome back, {user.name}</h1>
+            <p className="page-subtitle">
+              Real-time overview of your protected documents, active shares, and audit integrity.
+            </p>
+          </div>
+        </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button type="button" className="btn btn-primary" onClick={() => onNavigate('documents')}>
+            <Upload size={15} />
+            Upload Document
+          </button>
+          <button type="button" className="btn" onClick={() => onNavigate('audit')}>
+            <History size={15} />
+            Audit Trail
+          </button>
+        </div>
+      </div>
+
+      {error && (
+        <div className="alert alert-error" role="alert">
+          {error}
+        </div>
+      )}
+
+      {loading || !data ? (
+        <div className="stats-grid">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="stat-card">
+              <div className="skeleton" style={{ width: '55%', marginBottom: 10 }} />
+              <div className="skeleton" style={{ width: '35%', height: 28 }} />
+            </div>
+          ))}
+        </div>
+      ) : (
+        <>
+          <div className={`alert ${data.auditStatus.valid ? 'alert-success' : 'alert-error'}`}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              {data.auditStatus.valid ? <ShieldCheck size={18} /> : <ShieldAlert size={18} />}
+              <div>
+                <strong>
+                  {data.auditStatus.valid
+                    ? 'Security Posture: Audit Chain Verified'
+                    : `Audit Chain Tampering Detected at #${data.auditStatus.brokenAtSeq}`}
+                </strong>
+                <div style={{ fontSize: '0.8rem', opacity: 0.9 }}>
+                  {data.auditStatus.valid
+                    ? `${data.auditStatus.totalEntries} immutable audit entries · Server-side Zero-Trust active`
+                    : data.auditStatus.reason}
+                </div>
+              </div>
+            </div>
+            <button type="button" className="btn btn-sm" onClick={() => onNavigate('audit')}>
+              Inspect Trail
+              <ArrowRight size={13} />
+            </button>
+          </div>
+
+          <div className="stats-grid">
+            <div className="stat-card">
+              <div className="stat-label">Total Accessible</div>
+              <div className="stat-value">{data.stats.totalDocuments}</div>
+            </div>
+            <div className="stat-card">
+              <div className="stat-label">Owned by Me</div>
+              <div className="stat-value">{data.stats.ownedDocuments}</div>
+            </div>
+            <div className="stat-card">
+              <div className="stat-label">Shared with Me</div>
+              <div className="stat-value">{data.stats.sharedWithMeDocuments}</div>
+            </div>
+            <div className="stat-card">
+              <div className="stat-label">Active Shares Granted</div>
+              <div className="stat-value">{data.stats.activeSharesGranted}</div>
+            </div>
+          </div>
+
+          <div className="two-col-grid">
+            <div className="card">
+              <div className="section-header">
+                <h2>Recent Documents</h2>
+                <button type="button" className="btn btn-sm" onClick={() => onNavigate('documents')}>
+                  View all
+                </button>
+              </div>
+
+              {data.recentDocuments.length === 0 ? (
+                <div className="muted">
+                  No documents yet. Upload your first confidential file from My Documents.
+                </div>
+              ) : (
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Document</th>
+                        <th>Access</th>
+                        <th>Date</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.recentDocuments.map((doc) => (
+                        <tr key={`${doc.id}-${doc.access}`}>
+                          <td>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                              <FileText size={15} color="#94a3b8" />
+                              <div>
+                                <div style={{ fontWeight: 500 }}>{doc.title}</div>
+                                <div className="muted mono">{doc.original_filename}</div>
+                              </div>
+                            </div>
+                          </td>
+                          <td>
+                            <span
+                              className={`badge ${
+                                doc.access === 'owner'
+                                  ? 'badge-info'
+                                  : doc.access === 'download'
+                                    ? 'badge-download'
+                                    : 'badge-view'
+                              }`}
+                            >
+                              {doc.access === 'owner'
+                                ? 'Owner'
+                                : doc.access === 'download'
+                                  ? 'Download'
+                                  : 'View only'}
+                            </span>
+                          </td>
+                          <td className="muted">{new Date(doc.timestamp).toLocaleDateString()}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            <div className="card">
+              <div className="section-header">
+                <h2>Recent Security Activity</h2>
+                <button type="button" className="btn btn-sm" onClick={() => onNavigate('audit')}>
+                  Full log
+                </button>
+              </div>
+
+              {data.recentActivity.length === 0 ? (
+                <div className="muted">No audit events recorded yet.</div>
+              ) : (
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Seq</th>
+                        <th>Action</th>
+                        <th>Actor / Target</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.recentActivity.map((entry) => (
+                        <tr key={entry.id}>
+                          <td className="mono">#{entry.seq}</td>
+                          <td>
+                            <span
+                              className={`badge ${
+                                entry.action === 'access_denied' || entry.action === 'delete'
+                                  ? 'badge-danger'
+                                  : entry.action === 'revoke'
+                                    ? 'badge-view'
+                                    : entry.action === 'share'
+                                      ? 'badge-download'
+                                      : 'badge-info'
+                              }`}
+                            >
+                              {entry.action}
+                            </span>
+                          </td>
+                          <td>
+                            <div style={{ fontSize: '0.82rem' }}>{entry.actor_email}</div>
+                            {entry.document_title && (
+                              <div className="muted" style={{ fontSize: '0.76rem' }}>
+                                <Lock size={11} style={{ verticalAlign: 'middle', marginRight: 4 }} />
+                                {entry.document_title}
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

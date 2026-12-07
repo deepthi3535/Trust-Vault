@@ -11,6 +11,7 @@ import {
   resolveDocumentAccess,
   type DocumentRecord,
 } from '../services/authz.js';
+import { validateUploadedFile } from '../services/fileValidation.js';
 import { generateOpaqueToken, getClientIp } from '../services/security.js';
 
 const MAX_UPLOAD_BYTES = 15 * 1024 * 1024; // 15 MB
@@ -81,16 +82,20 @@ export function createDocumentsRouter(db: DbClient): Router {
 
   router.use(requireAuth);
 
-  // List owned and shared documents for current user
+  // List owned and shared documents for current user (with optional search/filter/sort)
   router.get('/', async (req, res, next) => {
     try {
       const user = req.user!;
+      const search = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : '';
+      const typeFilter = typeof req.query.type === 'string' ? req.query.type.trim().toLowerCase() : 'all';
+      const sharingFilter = typeof req.query.sharing === 'string' ? req.query.sharing.trim().toLowerCase() : 'all';
+      const sort = typeof req.query.sort === 'string' ? req.query.sort : 'date_desc';
 
-      const owned = await db.query<
-        DocumentRecord & { active_share_count: number | string }
+      const ownedRaw = await db.query<
+        DocumentRecord & { active_share_count: number | string; storage_key?: string | null }
       >(
         `SELECT d.id, d.owner_id, d.title, d.original_filename, d.mime_type,
-                d.size_bytes, d.sha256, d.created_at, d.updated_at,
+                d.size_bytes, d.sha256, d.storage_key, d.created_at, d.updated_at,
                 (SELECT COUNT(*) FROM document_shares s WHERE s.document_id = d.id AND s.revoked_at IS NULL) AS active_share_count
          FROM documents d
          WHERE d.owner_id = $1
@@ -98,7 +103,7 @@ export function createDocumentsRouter(db: DbClient): Router {
         [user.id]
       );
 
-      const shared = await db.query<
+      const sharedRaw = await db.query<
         DocumentRecord & {
           permission: 'view' | 'download';
           share_id: string;
@@ -118,23 +123,68 @@ export function createDocumentsRouter(db: DbClient): Router {
         [user.id]
       );
 
-      res.status(200).json({
-        owned: owned.map((d) => ({
+      const matchesType = (mime: string): boolean => {
+        if (!typeFilter || typeFilter === 'all') return true;
+        const m = mime.toLowerCase();
+        if (typeFilter === 'pdf') return m === 'application/pdf';
+        if (typeFilter === 'image') return m.startsWith('image/');
+        if (typeFilter === 'text') return m.startsWith('text/') || m === 'application/json';
+        if (typeFilter === 'office') {
+          return m.includes('wordprocessingml') || m.includes('spreadsheetml') || m.includes('presentationml') || m === 'application/msword' || m === 'application/vnd.ms-excel' || m === 'application/vnd.ms-powerpoint';
+        }
+        return true;
+      };
+
+      const matchesSearch = (title: string, filename: string, extra?: string): boolean => {
+        if (!search) return true;
+        return (
+          title.toLowerCase().includes(search) ||
+          filename.toLowerCase().includes(search) ||
+          (extra ? extra.toLowerCase().includes(search) : false)
+        );
+      };
+
+      const comparator = <T extends { title: string; created_at: string; size_bytes: number }>(a: T, b: T): number => {
+        if (sort === 'date_asc') return a.created_at.localeCompare(b.created_at);
+        if (sort === 'name_asc') return a.title.localeCompare(b.title);
+        if (sort === 'size_desc') return Number(b.size_bytes) - Number(a.size_bytes);
+        return b.created_at.localeCompare(a.created_at);
+      };
+
+      const owned = ownedRaw
+        .map((d) => ({
           ...d,
           size_bytes: Number(d.size_bytes),
           active_share_count: Number(d.active_share_count),
-        })),
-        shared: shared.map((d) => ({
+        }))
+        .filter((d) => {
+          if (!matchesSearch(d.title, d.original_filename)) return false;
+          if (!matchesType(d.mime_type)) return false;
+          if (sharingFilter === 'private' && d.active_share_count > 0) return false;
+          if (sharingFilter === 'shared' && d.active_share_count === 0) return false;
+          return true;
+        })
+        .sort(comparator);
+
+      const shared = sharedRaw
+        .map((d) => ({
           ...d,
           size_bytes: Number(d.size_bytes),
-        })),
-      });
+        }))
+        .filter((d) => {
+          if (!matchesSearch(d.title, d.original_filename, d.owner_email)) return false;
+          if (!matchesType(d.mime_type)) return false;
+          return true;
+        })
+        .sort(comparator);
+
+      res.status(200).json({ owned, shared });
     } catch (err) {
       next(err);
     }
   });
 
-  // Upload a new document (private by default)
+  // Upload a new document (private by default, validated server-side)
   router.post('/', upload.single('file'), async (req, res, next) => {
     try {
       const user = req.user!;
@@ -144,12 +194,17 @@ export function createDocumentsRouter(db: DbClient): Router {
         return;
       }
 
-      const rawTitle = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
-      const originalFilename = sanitizeFilename(file.originalname || 'document');
-      const title = rawTitle.length > 0 ? rawTitle.slice(0, 200) : originalFilename;
-      const mimeType = file.mimetype || 'application/octet-stream';
-      const sha256 = crypto.createHash('sha256').update(file.buffer).digest('hex');
       const docId = crypto.randomUUID();
+      const validation = validateUploadedFile(docId, file.originalname || 'document', file.mimetype, file.buffer);
+      if (!validation.ok) {
+        res.status(400).json({ error: validation.error });
+        return;
+      }
+
+      const { safeOriginalName, validatedMimeType, storageKey } = validation.value;
+      const rawTitle = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
+      const title = rawTitle.length > 0 ? rawTitle.slice(0, 200) : safeOriginalName;
+      const sha256 = crypto.createHash('sha256').update(file.buffer).digest('hex');
       const nowIso = new Date().toISOString();
       const ipAddress = getClientIp(req);
 
@@ -157,9 +212,20 @@ export function createDocumentsRouter(db: DbClient): Router {
         async (tx) => {
           await tx.execute(
             `INSERT INTO documents (
-              id, owner_id, title, original_filename, mime_type, size_bytes, sha256, created_at, updated_at
-            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-            [docId, user.id, title, originalFilename, mimeType, file.buffer.length, sha256, nowIso, nowIso]
+              id, owner_id, title, original_filename, mime_type, size_bytes, sha256, storage_key, created_at, updated_at
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+            [
+              docId,
+              user.id,
+              title,
+              safeOriginalName,
+              validatedMimeType,
+              file.buffer.length,
+              sha256,
+              storageKey,
+              nowIso,
+              nowIso,
+            ]
           );
           await tx.execute(
             'INSERT INTO document_blobs (document_id, content) VALUES ($1, $2)',
@@ -173,10 +239,11 @@ export function createDocumentsRouter(db: DbClient): Router {
             documentOwnerId: user.id,
             documentTitle: title,
             details: {
-              originalFilename,
-              mimeType,
+              originalFilename: safeOriginalName,
+              mimeType: validatedMimeType,
               sizeBytes: file.buffer.length,
               sha256,
+              storageKey,
             },
             ipAddress,
           });
@@ -189,10 +256,11 @@ export function createDocumentsRouter(db: DbClient): Router {
           id: docId,
           owner_id: user.id,
           title,
-          original_filename: originalFilename,
-          mime_type: mimeType,
+          original_filename: safeOriginalName,
+          mime_type: validatedMimeType,
           size_bytes: file.buffer.length,
           sha256,
+          storage_key: storageKey,
           created_at: nowIso,
           updated_at: nowIso,
         },
@@ -498,6 +566,116 @@ export function createDocumentsRouter(db: DbClient): Router {
           permission,
           share_token: shareToken,
           created_at: nowIso,
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Update share permission (owner or admin only) — rotates share_token and logs permission_change
+  router.patch('/:id/shares/:target', async (req, res, next) => {
+    try {
+      const user = req.user!;
+      const resolved = await resolveDocumentAccess(db, user, req.params.id);
+      if (!resolved.found) {
+        res.status(404).json({ error: 'Document not found' });
+        return;
+      }
+      if (!canManage(resolved.access)) {
+        await recordStandaloneAudit(db, {
+          actorId: user.id,
+          actorEmail: user.email,
+          action: 'access_denied',
+          documentId: resolved.doc.id,
+          documentOwnerId: resolved.doc.owner_id,
+          documentTitle: resolved.doc.title,
+          details: { endpoint: 'update_share', reason: 'owner_required', actualAccess: resolved.access },
+          ipAddress: getClientIp(req),
+        });
+        res.status(403).json({ error: 'Only the document owner or an admin can modify sharing permissions' });
+        return;
+      }
+
+      const permission = req.body?.permission;
+      if (permission !== 'view' && permission !== 'download') {
+        res.status(400).json({ error: 'Permission must be "view" or "download"' });
+        return;
+      }
+
+      const target = req.params.target;
+      const nowIso = new Date().toISOString();
+      const newToken = generateOpaqueToken(24);
+      const ipAddress = getClientIp(req);
+
+      const updated = await db.transaction(
+        async (tx) => {
+          const active = await tx.queryOne<{
+            id: string;
+            user_id: string;
+            permission: 'view' | 'download';
+            share_token: string;
+            target_email: string;
+            target_name: string;
+          }>(
+            `SELECT s.id, s.user_id, s.permission, s.share_token, u.email AS target_email, u.name AS target_name
+             FROM document_shares s
+             JOIN users u ON u.id = s.user_id
+             WHERE s.document_id = $1 AND s.revoked_at IS NULL AND (s.user_id = $2 OR s.id = $2)`,
+            [resolved.doc.id, target]
+          );
+
+          if (!active) return null;
+
+          if (active.permission === permission) {
+            return { ...active, changed: false };
+          }
+
+          const newShareId = crypto.randomUUID();
+          await tx.execute(
+            'UPDATE document_shares SET revoked_at = $1, updated_at = $1 WHERE id = $2',
+            [nowIso, active.id]
+          );
+          await tx.execute(
+            `INSERT INTO document_shares (
+              id, document_id, user_id, permission, share_token, granted_by, created_at, updated_at, revoked_at
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULL)`,
+            [newShareId, resolved.doc.id, active.user_id, permission, newToken, user.id, nowIso, nowIso]
+          );
+
+          await appendAuditLog(tx, {
+            actorId: user.id,
+            actorEmail: user.email,
+            action: 'permission_change',
+            documentId: resolved.doc.id,
+            documentOwnerId: resolved.doc.owner_id,
+            documentTitle: resolved.doc.title,
+            targetUserId: active.user_id,
+            targetUserEmail: active.target_email,
+            details: { previousShareId: active.id, shareId: newShareId, from: active.permission, to: permission },
+            ipAddress,
+          });
+
+          return { ...active, id: newShareId, permission, share_token: newToken, changed: true };
+        },
+        { exclusiveAudit: true }
+      );
+
+      if (!updated) {
+        res.status(404).json({ error: 'Active share not found' });
+        return;
+      }
+
+      res.status(200).json({
+        share: {
+          id: updated.id,
+          document_id: resolved.doc.id,
+          user_id: updated.user_id,
+          email: updated.target_email,
+          name: updated.target_name,
+          permission: updated.permission,
+          share_token: updated.share_token,
+          updated_at: nowIso,
         },
       });
     } catch (err) {

@@ -120,6 +120,20 @@ const migrations: Migration[] = [
       return statements;
     },
   },
+  {
+    version: 2,
+    name: 'add_profile_session_and_storage_metadata',
+    up: () => [
+      `ALTER TABLE users ADD COLUMN status TEXT NOT NULL DEFAULT 'active'`,
+      `ALTER TABLE sessions ADD COLUMN public_id TEXT`,
+      `ALTER TABLE sessions ADD COLUMN ip_address TEXT`,
+      `ALTER TABLE sessions ADD COLUMN user_agent TEXT`,
+      `UPDATE sessions SET public_id = id WHERE public_id IS NULL`,
+      `CREATE INDEX IF NOT EXISTS idx_sessions_public_id ON sessions(public_id)`,
+      `ALTER TABLE documents ADD COLUMN storage_key TEXT`,
+      `UPDATE documents SET storage_key = id WHERE storage_key IS NULL`,
+    ],
+  },
 ];
 
 export async function runMigrations(db: DbClient): Promise<void> {

@@ -33,6 +33,14 @@ export function ShareModal({ document, onClose, onChanged }: ShareModalProps) {
     void loadShares();
   }, [document.id]);
 
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') onClose();
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
   async function handleGrant(e: FormEvent) {
     e.preventDefault();
     setError(null);
@@ -46,6 +54,18 @@ export function ShareModal({ document, onClose, onChanged }: ShareModalProps) {
       setError(err instanceof ApiError ? err.message : 'Failed to grant access');
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handlePermissionChange(share: DocumentShare, nextPermission: 'view' | 'download') {
+    if (share.permission === nextPermission) return;
+    setError(null);
+    try {
+      await api.updateSharePermission(document.id, share.user_id, nextPermission);
+      await loadShares();
+      onChanged();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to update permission');
     }
   }
 
@@ -69,23 +89,35 @@ export function ShareModal({ document, onClose, onChanged }: ShareModalProps) {
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="share-modal-title"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="modal-header">
           <div>
-            <h3 style={{ margin: 0, fontSize: '1rem' }}>Manage Access</h3>
+            <h3 id="share-modal-title" style={{ margin: 0, fontSize: '1rem' }}>
+              Manage Document Access
+            </h3>
             <div className="muted">{document.title}</div>
           </div>
-          <button type="button" className="btn btn-sm" onClick={onClose}>
+          <button type="button" className="btn btn-sm" aria-label="Close modal" onClick={onClose}>
             <X size={15} />
           </button>
         </div>
 
         <div className="modal-body">
-          {error && <div className="alert alert-error">{error}</div>}
+          {error && (
+            <div className="alert alert-error" role="alert">
+              {error}
+            </div>
+          )}
 
           <form onSubmit={handleGrant} className="form-row" style={{ marginBottom: 20 }}>
             <div className="field">
-              <label htmlFor="share-email">Colleague email</label>
+              <label htmlFor="share-email">Registered colleague email</label>
               <input
                 id="share-email"
                 className="input"
@@ -116,7 +148,7 @@ export function ShareModal({ document, onClose, onChanged }: ShareModalProps) {
             </button>
           </form>
 
-          <h4 style={{ margin: '0 0 10px', fontSize: '0.88rem', color: 'var(--muted)' }}>
+          <h4 style={{ margin: '0 0 10px', fontSize: '0.84rem', color: 'var(--muted)' }}>
             Active Recipients ({shares.length})
           </h4>
 
@@ -132,7 +164,7 @@ export function ShareModal({ document, onClose, onChanged }: ShareModalProps) {
                 <thead>
                   <tr>
                     <th>Recipient</th>
-                    <th>Level</th>
+                    <th>Permission</th>
                     <th>Actions</th>
                   </tr>
                 </thead>
@@ -144,9 +176,18 @@ export function ShareModal({ document, onClose, onChanged }: ShareModalProps) {
                         <div className="muted">{s.email}</div>
                       </td>
                       <td>
-                        <span className={`badge ${s.permission === 'download' ? 'badge-download' : 'badge-view'}`}>
-                          {s.permission === 'download' ? 'Download' : 'View only'}
-                        </span>
+                        <select
+                          aria-label={`Permission for ${s.email}`}
+                          className="select"
+                          style={{ width: 140, padding: '5px 8px', fontSize: '0.8rem' }}
+                          value={s.permission}
+                          onChange={(e) =>
+                            void handlePermissionChange(s, e.target.value as 'view' | 'download')
+                          }
+                        >
+                          <option value="view">View only</option>
+                          <option value="download">Can download</option>
+                        </select>
                       </td>
                       <td>
                         <div className="actions-cell">
@@ -154,7 +195,11 @@ export function ShareModal({ document, onClose, onChanged }: ShareModalProps) {
                             {copiedId === s.id ? <Check size={13} /> : <Copy size={13} />}
                             {copiedId === s.id ? 'Copied' : 'Copy link'}
                           </button>
-                          <button type="button" className="btn btn-sm btn-danger" onClick={() => handleRevoke(s)}>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-danger"
+                            onClick={() => handleRevoke(s)}
+                          >
                             <Trash2 size={13} />
                             Revoke
                           </button>

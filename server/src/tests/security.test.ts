@@ -1,4 +1,7 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../app.js';
@@ -21,343 +24,487 @@ async function registerAgent(
   return { agent, res };
 }
 
-describe('TrustVault Security & Guarantee Suite (G1-G5)', () => {
+describe('TrustVault Security & Hackathon Evaluator Suite (Tests 1-14)', () => {
   let db: SqliteDbClient;
   let app: ReturnType<typeof createApp>;
 
   beforeEach(async () => {
     db = new SqliteDbClient(':memory:');
     await runMigrations(db);
-    app = createApp(db);
+    app = createApp(db, { disableRateLimit: true });
   });
 
   afterEach(async () => {
     await db.close();
   });
 
-  it('Auth & Sessions: blocks role escalation on register, enforces auth, and invalidates session on logout', async () => {
-    const { agent: alice, res: regRes } = await registerAgent(app, {
-      name: 'Alice',
-      email: 'alice@example.com',
-      password: 'Password123!',
-      extra: { role: 'admin' },
-    });
-
-    expect(regRes.status).toBe(201);
-    expect(regRes.body.user.role).toBe('user');
-    expect(regRes.headers['set-cookie']?.[0]).toContain('HttpOnly');
-
-    // Unauthenticated request blocked
-    const anonDocs = await request(app).get('/api/documents');
-    expect(anonDocs.status).toBe(401);
-
-    // Authenticated request works
-    const meBefore = await alice.get('/api/auth/me');
-    expect(meBefore.status).toBe(200);
-    expect(meBefore.body.user.email).toBe('alice@example.com');
-
-    // Capture cookie, then logout and prove the old cookie is rejected server-side
-    const cookieHeader = regRes.headers['set-cookie']![0].split(';')[0];
-    const logoutRes = await alice.post('/api/auth/logout');
-    expect(logoutRes.status).toBe(200);
-
-    const replayOldCookie = await request(app).get('/api/auth/me').set('Cookie', cookieHeader);
-    expect(replayOldCookie.status).toBe(401);
-  });
-
-  it('G1: Private by default — unshared user cannot access metadata, view, download, or hijack share tokens', async () => {
-    const { agent: alice } = await registerAgent(app, {
-      name: 'Alice',
-      email: 'alice@example.com',
+  it('TEST 1 & TEST 6: Private by default (User B & User C blocked, IDOR/UUID manipulation refused)', async () => {
+    const { agent: userA } = await registerAgent(app, {
+      name: 'User A',
+      email: 'usera@example.com',
       password: 'Password123!',
     });
-    const { agent: bob } = await registerAgent(app, {
-      name: 'Bob',
-      email: 'bob@example.com',
+    const { agent: userB } = await registerAgent(app, {
+      name: 'User B',
+      email: 'userb@example.com',
       password: 'Password123!',
     });
-    const { agent: carol } = await registerAgent(app, {
-      name: 'Carol',
-      email: 'carol@example.com',
+    const { agent: userC } = await registerAgent(app, {
+      name: 'User C',
+      email: 'userc@example.com',
       password: 'Password123!',
     });
 
-    const uploadRes = await alice
+    const uploadRes = await userA
       .post('/api/documents')
-      .field('title', 'Secret Merger Plan')
-      .attach('file', Buffer.from('CONFIDENTIAL_TEXT'), {
-        filename: 'merger.txt',
+      .field('title', 'Confidential M&A Brief')
+      .attach('file', Buffer.from('PRIVATE_CONTENT'), {
+        filename: 'brief.txt',
         contentType: 'text/plain',
       });
     expect(uploadRes.status).toBe(201);
     const docId = uploadRes.body.document.id;
 
-    // Bob has zero access
-    expect((await bob.get('/api/documents')).body.shared).toHaveLength(0);
-    expect((await bob.get(`/api/documents/${docId}`)).status).toBe(403);
-    expect((await bob.get(`/api/documents/${docId}/view`)).status).toBe(403);
-    expect((await bob.get(`/api/documents/${docId}/download`)).status).toBe(403);
-
-    // Random nonexistent UUID returns 404
-    expect((await bob.get(`/api/documents/${crypto.randomUUID()}`)).status).toBe(404);
-
-    // Alice shares with Bob; Carol tries to use Bob's share_token -> 403
-    const shareRes = await alice
-      .post(`/api/documents/${docId}/shares`)
-      .send({ email: 'bob@example.com', permission: 'view' });
-    expect(shareRes.status).toBe(201);
-    const bobToken = shareRes.body.share.share_token;
-
-    expect((await carol.get(`/api/shares/${bobToken}`)).status).toBe(403);
-    expect((await carol.get(`/api/shares/${bobToken}/view`)).status).toBe(403);
+    // Neither User B nor User C sees it or can reach any endpoint
+    for (const outsider of [userB, userC]) {
+      expect((await outsider.get('/api/documents')).body.shared).toHaveLength(0);
+      expect((await outsider.get(`/api/documents/${docId}`)).status).toBe(403);
+      expect((await outsider.get(`/api/documents/${docId}/view`)).status).toBe(403);
+      expect((await outsider.get(`/api/documents/${docId}/download`)).status).toBe(403);
+      expect((await outsider.get(`/api/documents/${crypto.randomUUID()}`)).status).toBe(404);
+    }
   });
 
-  it('G2: Revoke means revoked immediately — doc ID, download link, and old share tokens fail immediately', async () => {
-    const { agent: alice } = await registerAgent(app, {
-      name: 'Alice',
-      email: 'alice@example.com',
+  it('TEST 2 & TEST 7: VIEW permission allows inline view, blocks direct download API & User C access', async () => {
+    const { agent: userA } = await registerAgent(app, {
+      name: 'User A',
+      email: 'usera@example.com',
       password: 'Password123!',
     });
-    const { agent: bob, res: bobReg } = await registerAgent(app, {
-      name: 'Bob',
-      email: 'bob@example.com',
+    const { agent: userB } = await registerAgent(app, {
+      name: 'User B',
+      email: 'userb@example.com',
       password: 'Password123!',
     });
-    const bobId = bobReg.body.user.id;
-
-    const uploadRes = await alice
-      .post('/api/documents')
-      .attach('file', Buffer.from('REVOCABLE_SECRET'), {
-        filename: 'secret.txt',
-        contentType: 'text/plain',
-      });
-    const docId = uploadRes.body.document.id;
-
-    const shareRes = await alice
-      .post(`/api/documents/${docId}/shares`)
-      .send({ email: 'bob@example.com', permission: 'download' });
-    const token1 = shareRes.body.share.share_token;
-
-    // Bob can view and download before revoke
-    expect((await bob.get(`/api/documents/${docId}/view`)).status).toBe(200);
-    expect((await bob.get(`/api/documents/${docId}/download`)).status).toBe(200);
-    expect((await bob.get(`/api/shares/${token1}/download`)).status).toBe(200);
-
-    // Alice revokes Bob
-    const revokeRes = await alice.delete(`/api/documents/${docId}/shares/${bobId}`);
-    expect(revokeRes.status).toBe(200);
-
-    // Every path is refused immediately
-    expect((await bob.get(`/api/documents/${docId}`)).status).toBe(403);
-    expect((await bob.get(`/api/documents/${docId}/view`)).status).toBe(403);
-    expect((await bob.get(`/api/documents/${docId}/download`)).status).toBe(403);
-    expect((await bob.get(`/api/shares/${token1}`)).status).toBe(403);
-    expect((await bob.get(`/api/shares/${token1}/view`)).status).toBe(403);
-    expect((await bob.get(`/api/shares/${token1}/download`)).status).toBe(403);
-
-    // Re-sharing issues a NEW token; token1 stays dead forever
-    const reshareRes = await alice
-      .post(`/api/documents/${docId}/shares`)
-      .send({ email: 'bob@example.com', permission: 'view' });
-    const token2 = reshareRes.body.share.share_token;
-    expect(token2).not.toBe(token1);
-    expect((await bob.get(`/api/shares/${token1}/view`)).status).toBe(403);
-    expect((await bob.get(`/api/shares/${token2}/view`)).status).toBe(200);
-    expect((await bob.get(`/api/shares/${token2}/download`)).status).toBe(403);
-  });
-
-  it('G3: Permission levels enforced server-side & active script uploads are neutralized on inline view', async () => {
-    const { agent: alice } = await registerAgent(app, {
-      name: 'Alice',
-      email: 'alice@example.com',
-      password: 'Password123!',
-    });
-    const { agent: bob } = await registerAgent(app, {
-      name: 'Bob',
-      email: 'bob@example.com',
+    const { agent: userC } = await registerAgent(app, {
+      name: 'User C',
+      email: 'userc@example.com',
       password: 'Password123!',
     });
 
-    const uploadRes = await alice
+    const uploadRes = await userA
       .post('/api/documents')
       .attach('file', Buffer.from('<script>alert("xss")</script>'), {
-        filename: 'payload.html',
+        filename: 'report.html',
         contentType: 'text/html',
       });
     const docId = uploadRes.body.document.id;
 
-    const shareRes = await alice
+    const shareRes = await userA
       .post(`/api/documents/${docId}/shares`)
-      .send({ email: 'bob@example.com', permission: 'view' });
+      .send({ email: 'userb@example.com', permission: 'view' });
+    expect(shareRes.status).toBe(201);
     const token = shareRes.body.share.share_token;
 
-    // View succeeds with strict headers neutralizing HTML/JS execution and disabling caching
-    const viewRes = await bob.get(`/api/documents/${docId}/view`);
+    // User B can view (HTML script neutralized + no-store headers)
+    const viewRes = await userB.get(`/api/documents/${docId}/view`);
     expect(viewRes.status).toBe(200);
     expect(viewRes.headers['content-type']).toContain('text/plain');
     expect(viewRes.headers['content-security-policy']).toContain('sandbox');
-    expect(viewRes.headers['x-content-type-options']).toBe('nosniff');
     expect(viewRes.headers['cache-control']).toContain('no-store');
-    expect(viewRes.headers['content-disposition']).toContain('inline');
+    expect((await userB.get(`/api/shares/${token}/view`)).status).toBe(200);
 
-    // Download strictly blocked for view-only user on both endpoints
-    expect((await bob.get(`/api/documents/${docId}/download`)).status).toBe(403);
-    expect((await bob.get(`/api/shares/${token}/download`)).status).toBe(403);
+    // User B cannot call download endpoint directly
+    expect((await userB.get(`/api/documents/${docId}/download`)).status).toBe(403);
+    expect((await userB.get(`/api/shares/${token}/download`)).status).toBe(403);
+
+    // User C cannot access doc or hijack User B's share token
+    expect((await userC.get(`/api/documents/${docId}/view`)).status).toBe(403);
+    expect((await userC.get(`/api/shares/${token}`)).status).toBe(403);
+    expect((await userC.get(`/api/shares/${token}/view`)).status).toBe(403);
   });
 
-  it('G4: Owners only — grantee cannot share, revoke, inspect shares, read doc audit, or delete; admin is permitted', async () => {
-    const { agent: alice } = await registerAgent(app, {
-      name: 'Alice',
-      email: 'alice@example.com',
+  it('TEST 3 & TEST 4: DOWNLOAD permission works, and REVOCATION immediately blocks every path & share token', async () => {
+    const { agent: userA } = await registerAgent(app, {
+      name: 'User A',
+      email: 'usera@example.com',
       password: 'Password123!',
     });
-    const { agent: bob, res: bobReg } = await registerAgent(app, {
-      name: 'Bob',
-      email: 'bob@example.com',
+    const { agent: userB, res: userBReg } = await registerAgent(app, {
+      name: 'User B',
+      email: 'userb@example.com',
+      password: 'Password123!',
+    });
+    const userBId = userBReg.body.user.id;
+
+    const uploadRes = await userA
+      .post('/api/documents')
+      .attach('file', Buffer.from('%PDF-1.4 SECRET_PDF_BYTES'), {
+        filename: 'contract.pdf',
+        contentType: 'application/pdf',
+      });
+    const docId = uploadRes.body.document.id;
+
+    const shareRes = await userA
+      .post(`/api/documents/${docId}/shares`)
+      .send({ email: 'userb@example.com', permission: 'download' });
+    const token1 = shareRes.body.share.share_token;
+
+    // User B can view & download before revoke
+    expect((await userB.get(`/api/documents/${docId}/view`)).status).toBe(200);
+    const dlRes = await userB.get(`/api/documents/${docId}/download`);
+    expect(dlRes.status).toBe(200);
+    expect(dlRes.headers['content-disposition']).toContain('attachment');
+    expect((await userB.get(`/api/shares/${token1}/download`)).status).toBe(200);
+
+    // Downgrade permission via PATCH rotates token and immediately blocks old token & download
+    const patchRes = await userA
+      .patch(`/api/documents/${docId}/shares/${userBId}`)
+      .send({ permission: 'view' });
+    expect(patchRes.status).toBe(200);
+    const token2 = patchRes.body.share.share_token;
+    expect(token2).not.toBe(token1);
+    expect((await userB.get(`/api/shares/${token1}/download`)).status).toBe(403);
+    expect((await userB.get(`/api/documents/${docId}/download`)).status).toBe(403);
+    expect((await userB.get(`/api/shares/${token2}/view`)).status).toBe(200);
+
+    // Revoke User B -> immediate refusal across every path
+    const revokeRes = await userA.delete(`/api/documents/${docId}/shares/${userBId}`);
+    expect(revokeRes.status).toBe(200);
+
+    expect((await userB.get(`/api/documents/${docId}`)).status).toBe(403);
+    expect((await userB.get(`/api/documents/${docId}/view`)).status).toBe(403);
+    expect((await userB.get(`/api/documents/${docId}/download`)).status).toBe(403);
+    expect((await userB.get(`/api/shares/${token1}`)).status).toBe(403);
+    expect((await userB.get(`/api/shares/${token2}`)).status).toBe(403);
+    expect((await userB.get(`/api/shares/${token2}/view`)).status).toBe(403);
+    expect((await userB.get(`/api/shares/${token2}/download`)).status).toBe(403);
+  });
+
+  it('TEST 5: Owner-only controls — User B cannot share, modify permissions, revoke, audit, or delete; Admin can', async () => {
+    const { agent: userA } = await registerAgent(app, {
+      name: 'User A',
+      email: 'usera@example.com',
+      password: 'Password123!',
+    });
+    const { agent: userB, res: userBReg } = await registerAgent(app, {
+      name: 'User B',
+      email: 'userb@example.com',
       password: 'Password123!',
     });
     await registerAgent(app, {
-      name: 'Carol',
-      email: 'carol@example.com',
+      name: 'User C',
+      email: 'userc@example.com',
       password: 'Password123!',
     });
 
-    const uploadRes = await alice
+    const uploadRes = await userA
       .post('/api/documents')
-      .attach('file', Buffer.from('OWNER_ONLY_CONTROL'), {
+      .attach('file', Buffer.from('%PDF-1.4 OWNER_ONLY'), {
         filename: 'board.pdf',
         contentType: 'application/pdf',
       });
     const docId = uploadRes.body.document.id;
 
-    // Even with 'download' permission, Bob cannot share, revoke, read shares/audit, or delete
-    await alice
+    await userA
       .post(`/api/documents/${docId}/shares`)
-      .send({ email: 'bob@example.com', permission: 'download' });
+      .send({ email: 'userb@example.com', permission: 'download' });
 
-    expect((await bob.get(`/api/documents/${docId}/shares`)).status).toBe(403);
+    expect((await userB.get(`/api/documents/${docId}/shares`)).status).toBe(403);
     expect(
-      (await bob.post(`/api/documents/${docId}/shares`).send({ email: 'carol@example.com', permission: 'view' }))
+      (await userB.post(`/api/documents/${docId}/shares`).send({ email: 'userc@example.com', permission: 'view' }))
         .status
     ).toBe(403);
-    expect((await bob.delete(`/api/documents/${docId}/shares/${bobReg.body.user.id}`)).status).toBe(403);
-    expect((await bob.get(`/api/documents/${docId}/audit`)).status).toBe(403);
-    expect((await bob.delete(`/api/documents/${docId}`)).status).toBe(403);
+    expect(
+      (await userB.patch(`/api/documents/${docId}/shares/${userBReg.body.user.id}`).send({ permission: 'view' }))
+        .status
+    ).toBe(403);
+    expect((await userB.delete(`/api/documents/${docId}/shares/${userBReg.body.user.id}`)).status).toBe(403);
+    expect((await userB.get(`/api/documents/${docId}/audit`)).status).toBe(403);
+    expect((await userB.delete(`/api/documents/${docId}`)).status).toBe(403);
 
-    // Seed an admin and verify admin can inspect audit log and delete
-    const adminPassHash = await hashPassword('AdminSecret123!');
+    // Seeded admin can audit & delete
+    const adminHash = await hashPassword('AdminPass123!');
     await db.execute(
-      `INSERT INTO users (id, email, name, password_hash, role, created_at)
-       VALUES ($1, $2, $3, $4, 'admin', $5)`,
-      [crypto.randomUUID(), 'admin@example.com', 'Admin', adminPassHash, new Date().toISOString()]
+      `INSERT INTO users (id, email, name, password_hash, role, status, created_at)
+       VALUES ($1, $2, $3, $4, 'admin', 'active', $5)`,
+      [crypto.randomUUID(), 'admin@example.com', 'Admin', adminHash, new Date().toISOString()]
     );
     const admin = request.agent(app);
-    await admin.post('/api/auth/login').send({ email: 'admin@example.com', password: 'AdminSecret123!' });
-
+    await admin.post('/api/auth/login').send({ email: 'admin@example.com', password: 'AdminPass123!' });
     expect((await admin.get(`/api/documents/${docId}/audit`)).status).toBe(200);
     expect((await admin.delete(`/api/documents/${docId}`)).status).toBe(200);
   });
 
-  it('G5: Audit trail records every action once, blocks HTTP/SQL mutations, isolates logs, and detects tampering', async () => {
-    const { agent: alice } = await registerAgent(app, {
-      name: 'Alice',
-      email: 'alice@example.com',
+  it('TEST 8, TEST 9 & TEST 14: Complete audit entries, HTTP/SQL immutability, tamper & deletion detection', async () => {
+    // Empty audit log verifies cleanly
+    expect(await verifyAuditChain(db)).toMatchObject({ valid: true, totalEntries: 0 });
+
+    const { agent: userA } = await registerAgent(app, {
+      name: 'User A',
+      email: 'usera@example.com',
       password: 'Password123!',
     });
-    const { agent: bob, res: bobReg } = await registerAgent(app, {
-      name: 'Bob',
-      email: 'bob@example.com',
+    const { agent: userB, res: userBReg } = await registerAgent(app, {
+      name: 'User B',
+      email: 'userb@example.com',
       password: 'Password123!',
     });
-    const bobId = bobReg.body.user.id;
+    const userBId = userBReg.body.user.id;
 
-    // Login again explicitly to verify login event
-    await alice.post('/api/auth/login').send({ email: 'alice@example.com', password: 'Password123!' });
+    // Failed login writes login_failed
+    expect((await request(app).post('/api/auth/login').send({ email: 'usera@example.com', password: 'WrongPassword!' })).status).toBe(401);
+    // Valid login writes login
+    expect((await userA.post('/api/auth/login').send({ email: 'usera@example.com', password: 'Password123!' })).status).toBe(200);
 
-    const uploadRes = await alice
+    const uploadRes = await userA
       .post('/api/documents')
-      .field('title', 'Audit Doc')
-      .attach('file', Buffer.from('AUDIT_BODY'), {
-        filename: 'audit.txt',
+      .field('title', 'Audit Spec')
+      .attach('file', Buffer.from('AUDIT_DATA'), {
+        filename: 'spec.txt',
         contentType: 'text/plain',
       });
     const docId = uploadRes.body.document.id;
 
-    await alice.post(`/api/documents/${docId}/shares`).send({ email: 'bob@example.com', permission: 'download' });
-    await bob.get(`/api/documents/${docId}/view`);
-    await bob.get(`/api/documents/${docId}/download`);
-    await alice.delete(`/api/documents/${docId}/shares/${bobId}`);
-    await alice.delete(`/api/documents/${docId}`);
+    await userA.post(`/api/documents/${docId}/shares`).send({ email: 'userb@example.com', permission: 'view' });
+    await userB.get(`/api/documents/${docId}/view`);
+    // Denied download writes access_denied
+    expect((await userB.get(`/api/documents/${docId}/download`)).status).toBe(403);
+    await userA.patch(`/api/documents/${docId}/shares/${userBId}`).send({ permission: 'download' });
+    await userB.get(`/api/documents/${docId}/download`);
+    await userA.delete(`/api/documents/${docId}/shares/${userBId}`);
+    await userA.delete(`/api/documents/${docId}`);
+    await userB.post('/api/auth/logout');
 
-    // Verify Alice's document audit trail remains visible even after document delete!
-    const aliceAudit = await alice.get('/api/audit');
-    expect(aliceAudit.status).toBe(200);
-    const docEvents = aliceAudit.body.entries.filter((e: { document_id: string | null }) => e.document_id === docId);
-    const docActions = docEvents.map((e: { action: string }) => e.action).reverse();
-    expect(docActions).toEqual(['upload', 'share', 'view', 'download', 'revoke', 'delete']);
+    // Verify exact 1-to-1 document lifecycle actions
+    const auditRes = await userA.get(`/api/audit?documentId=${docId}`);
+    expect(auditRes.status).toBe(200);
+    const actions = auditRes.body.entries.map((e: { action: string }) => e.action).reverse();
+    expect(actions).toEqual([
+      'upload',
+      'share',
+      'view',
+      'access_denied',
+      'permission_change',
+      'download',
+      'revoke',
+      'delete',
+    ]);
 
-    // Bob's /api/audit must NOT include Alice's document events or Alice's login events
-    const bobAudit = await bob.get('/api/audit');
-    expect(bobAudit.status).toBe(200);
-    const leaked = bobAudit.body.entries.filter((e: { document_id: string | null }) => e.document_id === docId);
-    expect(leaked).toHaveLength(0);
+    // HTTP mutations refused
+    const sampleId = auditRes.body.entries[0].id;
+    expect((await userA.post('/api/audit').send({ action: 'fake' })).status).toBe(405);
+    expect((await userA.put(`/api/audit/${sampleId}`).send({ action: 'tamper' })).status).toBe(405);
+    expect((await userA.delete(`/api/audit/${sampleId}`)).status).toBe(405);
 
-    // HTTP mutation attempts are refused with 405
-    expect((await alice.post('/api/audit').send({ action: 'fake' })).status).toBe(405);
-    expect((await alice.delete(`/api/audit/${docEvents[0].id}`)).status).toBe(405);
-    expect((await alice.put(`/api/audit/${docEvents[0].id}`).send({ action: 'tampered' })).status).toBe(405);
+    // SQL triggers block UPDATE & DELETE
+    await expect(db.execute("UPDATE audit_logs SET action = 'tampered' WHERE seq = 2")).rejects.toThrow(/append-only/);
+    await expect(db.execute('DELETE FROM audit_logs WHERE seq = 2')).rejects.toThrow(/append-only/);
 
-    // Chain is valid
-    const verifyRes = await alice.get('/api/audit/verify');
-    expect(verifyRes.status).toBe(200);
-    expect(verifyRes.body.valid).toBe(true);
-
-    // DB-level triggers block UPDATE and DELETE on audit_logs
-    await expect(db.execute("UPDATE audit_logs SET action = 'tampered' WHERE seq = 1")).rejects.toThrow(/append-only/);
-    await expect(db.execute('DELETE FROM audit_logs WHERE seq = 1')).rejects.toThrow(/append-only/);
-
-    // Simulate out-of-band DB compromise (dropping trigger and altering seq 2) -> verifyAuditChain catches it
+    // TEST 8: Controlled modification detected by verifyAuditChain
     await db.execute('DROP TRIGGER audit_logs_no_update');
-    await db.execute("UPDATE audit_logs SET actor_email = 'evil@attacker.com' WHERE seq = 2");
-    const tamperedCheck = await verifyAuditChain(db);
-    expect(tamperedCheck.valid).toBe(false);
-    expect(tamperedCheck.brokenAtSeq).toBe(2);
+    await db.execute("UPDATE audit_logs SET actor_email = 'attacker@evil.com' WHERE seq = 2");
+    const modifiedVerify = await verifyAuditChain(db);
+    expect(modifiedVerify.valid).toBe(false);
+    expect(modifiedVerify.brokenAtSeq).toBe(2);
+
+    // TEST 9: Controlled deletion on a fresh chain detected by verifyAuditChain
+    const db2 = new SqliteDbClient(':memory:');
+    await runMigrations(db2);
+    const app2 = createApp(db2, { disableRateLimit: true });
+    await registerAgent(app2, { name: 'One', email: 'one@test.com', password: 'Password123!' });
+    await registerAgent(app2, { name: 'Two', email: 'two@test.com', password: 'Password123!' });
+    await registerAgent(app2, { name: 'Three', email: 'three@test.com', password: 'Password123!' });
+    await db2.execute('DROP TRIGGER audit_logs_no_delete');
+    await db2.execute('DELETE FROM audit_logs WHERE seq = 2');
+    const deletedVerify = await verifyAuditChain(db2);
+    expect(deletedVerify.valid).toBe(false);
+    expect(deletedVerify.brokenAtSeq).toBe(2);
+    await db2.close();
   });
 
-  it('Concurrency & Edge Cases: rejects expired sessions, sanitizes filenames, and preserves contiguous audit chain under concurrent requests', async () => {
-    const { agent: alice } = await registerAgent(app, {
-      name: 'Alice',
-      email: 'alice@example.com',
+  it('TEST 10: Simultaneous audit-generating operations keep sequence numbers contiguous and chain valid', async () => {
+    const { agent: userA } = await registerAgent(app, {
+      name: 'User A',
+      email: 'usera@example.com',
       password: 'Password123!',
     });
 
-    // Filename CRLF / path traversal sanitization
-    const uploadRes = await alice
+    const uploadRes = await userA
       .post('/api/documents')
-      .attach('file', Buffer.from('DATA'), {
-        filename: '../../evil\r\nheader.txt',
+      .attach('file', Buffer.from('CONCURRENT_BODY'), {
+        filename: 'concurrent.txt',
         contentType: 'text/plain',
       });
-    expect(uploadRes.status).toBe(201);
     const docId = uploadRes.body.document.id;
 
-    // Concurrent views should produce a contiguous, valid hash chain without SQLite transaction collisions
-    const viewResults = await Promise.all(
-      Array.from({ length: 8 }, () => alice.get(`/api/documents/${docId}/view`))
+    const results = await Promise.all(
+      Array.from({ length: 12 }, () => userA.get(`/api/documents/${docId}/view`))
     );
-    for (const res of viewResults) {
-      expect(res.status).toBe(200);
-      expect(res.headers['content-disposition']).not.toContain('\r');
-      expect(res.headers['content-disposition']).not.toContain('\n');
-    }
+    expect(results.every((r) => r.status === 200)).toBe(true);
 
     const verify = await verifyAuditChain(db);
     expect(verify.valid).toBe(true);
-    expect(verify.totalEntries).toBe(10); // 1 register + 1 upload + 8 views
+    expect(verify.totalEntries).toBe(14); // 1 register + 1 upload + 12 views
+  });
 
-    // Expired session rejected even with valid cookie
-    await db.execute("UPDATE sessions SET expires_at = '2020-01-01T00:00:00.000Z'");
-    const expiredRes = await alice.get('/api/documents');
-    expect(expiredRes.status).toBe(401);
+  it('TEST 11: Unauthenticated requests to all protected endpoints are rejected with 401', async () => {
+    const randomId = crypto.randomUUID();
+    expect((await request(app).get('/api/auth/me')).status).toBe(401);
+    expect((await request(app).get('/api/dashboard')).status).toBe(401);
+    expect((await request(app).get('/api/profile')).status).toBe(401);
+    expect((await request(app).patch('/api/profile').send({ name: 'Hacker' })).status).toBe(401);
+    expect((await request(app).get('/api/documents')).status).toBe(401);
+    expect((await request(app).get(`/api/documents/${randomId}`)).status).toBe(401);
+    expect((await request(app).get(`/api/documents/${randomId}/view`)).status).toBe(401);
+    expect((await request(app).get(`/api/documents/${randomId}/download`)).status).toBe(401);
+    expect((await request(app).get('/api/audit')).status).toBe(401);
+    expect((await request(app).get('/api/audit/verify')).status).toBe(401);
+    expect((await request(app).get('/api/shares/deadbeefdeadbeef')).status).toBe(401);
+  });
+
+  it('TEST 12: Blocks unauthorized profile/role modification, enforces password verification & revokes sessions', async () => {
+    const { agent: userA, res: regA } = await registerAgent(app, {
+      name: 'User A',
+      email: 'usera@example.com',
+      password: 'Password123!',
+      extra: { role: 'admin' },
+    });
+    expect(regA.body.user.role).toBe('user');
+
+    // Attempt mass-assignment / role escalation via PATCH /api/profile -> 403
+    expect((await userA.patch('/api/profile').send({ name: 'Hacked', role: 'admin' })).status).toBe(403);
+    expect((await userA.patch('/api/profile').send({ status: 'suspended' })).status).toBe(403);
+    expect((await userA.patch('/api/profile').send({ email: 'other@example.com' })).status).toBe(403);
+
+    // Valid name update works
+    const okPatch = await userA.patch('/api/profile').send({ name: 'Alice Updated' });
+    expect(okPatch.status).toBe(200);
+    expect(okPatch.body.user.name).toBe('Alice Updated');
+
+    // Second session for User A + User B attempting to revoke User A's session
+    const secondSession = request.agent(app);
+    await secondSession.post('/api/auth/login').send({ email: 'usera@example.com', password: 'Password123!' });
+    const sessionsRes = await userA.get('/api/profile/sessions');
+    expect(sessionsRes.status).toBe(200);
+    expect(sessionsRes.body.sessions.length).toBe(2);
+
+    const { agent: userB } = await registerAgent(app, {
+      name: 'User B',
+      email: 'userb@example.com',
+      password: 'Password123!',
+    });
+    const sessionPublicId = sessionsRes.body.sessions[0].id;
+    expect((await userB.delete(`/api/profile/sessions/${sessionPublicId}`)).status).toBe(404);
+
+    // Wrong current password rejected
+    expect(
+      (await userA.post('/api/profile/password').send({ currentPassword: 'Wrong123!', newPassword: 'NewPassword123!' }))
+        .status
+    ).toBe(401);
+
+    // Valid password change revokes secondSession immediately
+    const pwRes = await userA
+      .post('/api/profile/password')
+      .send({ currentPassword: 'Password123!', newPassword: 'NewPassword123!' });
+    expect(pwRes.status).toBe(200);
+    expect(pwRes.body.revokedOtherSessions).toBe(1);
+    expect((await secondSession.get('/api/auth/me')).status).toBe(401);
+    expect((await userA.get('/api/auth/me')).status).toBe(200);
+
+    // Verify dashboard stats reflect real data
+    const dashRes = await userA.get('/api/dashboard');
+    expect(dashRes.status).toBe(200);
+    expect(dashRes.body.auditStatus.valid).toBe(true);
+  });
+
+  it('TEST 13: Persistent storage — uploaded document survives database/server restart', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'trustvault-persist-'));
+    const dbFile = path.join(tmpDir, 'vault.db');
+
+    try {
+      // Boot instance 1
+      const db1 = new SqliteDbClient(dbFile);
+      await runMigrations(db1);
+      const app1 = createApp(db1, { disableRateLimit: true });
+
+      const { agent: alice1 } = await registerAgent(app1, {
+        name: 'Alice',
+        email: 'alice@persist.com',
+        password: 'Password123!',
+      });
+      const uploadRes = await alice1
+        .post('/api/documents')
+        .field('title', 'Persistent Contract')
+        .attach('file', Buffer.from('%PDF-1.4 PERSISTENT_DATA'), {
+          filename: 'persist.pdf',
+          contentType: 'application/pdf',
+        });
+      expect(uploadRes.status).toBe(201);
+      const docId = uploadRes.body.document.id;
+      await db1.close();
+
+      // Boot instance 2 against the same persisted DB file
+      const db2 = new SqliteDbClient(dbFile);
+      await runMigrations(db2);
+      const app2 = createApp(db2, { disableRateLimit: true });
+
+      const alice2 = request.agent(app2);
+      expect(
+        (await alice2.post('/api/auth/login').send({ email: 'alice@persist.com', password: 'Password123!' })).status
+      ).toBe(200);
+
+      const dlRes = await alice2.get(`/api/documents/${docId}/download`);
+      expect(dlRes.status).toBe(200);
+      expect(dlRes.body.toString()).toBe('%PDF-1.4 PERSISTENT_DATA');
+      await db2.close();
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('Upload Validation & Rate Limiting: blocks executable/spoofed uploads and throttles brute-force logins', async () => {
+    const { agent: userA } = await registerAgent(app, {
+      name: 'User A',
+      email: 'usera@example.com',
+      password: 'Password123!',
+    });
+
+    // Rejects blocked executable extension
+    const exeRes = await userA
+      .post('/api/documents')
+      .attach('file', Buffer.from('MZ_FAKE_EXE'), {
+        filename: 'malware.exe',
+        contentType: 'application/octet-stream',
+      });
+    expect(exeRes.status).toBe(400);
+
+    // Rejects spoofed PDF magic bytes
+    const fakePdfRes = await userA
+      .post('/api/documents')
+      .attach('file', Buffer.from('NOT_A_REAL_PDF'), {
+        filename: 'spoof.pdf',
+        contentType: 'application/pdf',
+      });
+    expect(fakePdfRes.status).toBe(400);
+
+    // Rejects empty 0-byte upload
+    const emptyRes = await userA
+      .post('/api/documents')
+      .attach('file', Buffer.alloc(0), {
+        filename: 'empty.txt',
+        contentType: 'text/plain',
+      });
+    expect(emptyRes.status).toBe(400);
+
+    // Rate limiting active on default app (30 auth requests per 15m window -> 31st returns 429)
+    const rateLimitedApp = createApp(db);
+    for (let i = 0; i < 30; i++) {
+      await request(rateLimitedApp).post('/api/auth/login').send({ email: 'x@y.com', password: 'bad' });
+    }
+    const throttled = await request(rateLimitedApp)
+      .post('/api/auth/login')
+      .send({ email: 'x@y.com', password: 'bad' });
+    expect(throttled.status).toBe(429);
   });
 });

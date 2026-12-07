@@ -1,98 +1,21 @@
 # TrustVault Threat Model (`THREATS.md`)
 
-This document describes the concrete attack vectors considered when building **TrustVault**, how each threat is mitigated in code and database design, and the automated tests in `server/src/tests/security.test.ts` that verify each defense.
+This threat model documents the attack vectors against **TrustVault**, the concrete server-side and database mitigations implemented in the codebase, and the automated tests in [server/src/tests/security.test.ts](./server/src/tests/security.test.ts) that prove each defense.
 
 ---
 
-## 1. Direct Object Reference / ID Guessing (G1)
-
-- **Threat:** An authenticated user guesses or enumerates a document UUID, or calls `/api/documents/:id`, `/api/documents/:id/view`, or `/api/documents/:id/download` directly via `curl` or DevTools for a document never shared with them.
-- **Mitigation:**
-  - All document IDs are 128-bit UUIDv4 values (`crypto.randomUUID()`), making enumeration infeasible.
-  - Every document route runs `requireAuth` followed by `resolveDocumentAccess(db, req.user, id)` (`server/src/services/authz.ts`), checking ownership (`owner_id === user.id`), `admin` role, or an active `document_shares` row (`revoked_at IS NULL`).
-  - Uploaded file bytes are stored inside the `document_blobs` database table—never in a public or static filesystem directory—so there is no static file URL to bypass API authorization.
-- **Verification:** `G1: Private by default — unshared user cannot access metadata, view, download, or hijack share tokens`.
-
----
-
-## 2. Stale Cache, Signed URLs, or Old Share Links After Revocation (G2)
-
-- **Threat:** A user whose access was revoked continues to access the document using a saved direct download URL, a previously issued `/share/:token` link, browser cache, or an older share token after being re-shared.
-- **Mitigation:**
-  - No stateless or pre-signed CDN/S3 URLs are ever issued. Every `/api/documents/:id/{view,download}` and `/api/shares/:token/{view,download}` request authenticates the caller and queries live `document_shares` state (`revoked_at IS NULL`) on the server.
-  - Share tokens are bound to `share.user_id === req.user.id`, so a leaked link cannot be used by another user.
-  - Re-sharing revokes previous active rows and generates a fresh random `share_token` (`generateOpaqueToken(24)`), ensuring old tokens stay permanently invalid.
-  - All file responses include `Cache-Control: no-store, no-cache, must-revalidate, private`, `Pragma: no-cache`, and `Expires: 0` to prevent browser or proxy caching after revocation.
-- **Verification:** `G2: Revoke means revoked immediately — doc ID, download link, and old share tokens fail immediately`.
-
----
-
-## 3. View-Only User Escalating to Download or Sharing (G3, G4)
-
-- **Threat:** A user granted `view` access ignores the UI and calls `GET /api/documents/:id/download` or `GET /api/shares/:token/download`, or a `download` grantee calls `POST /api/documents/:id/shares` / `DELETE /api/documents/:id/shares/:target` / `DELETE /api/documents/:id`.
-- **Mitigation:**
-  - Central policy helpers `canView`, `canDownload`, and `canManage` (`server/src/services/authz.ts`) separate capabilities strictly on the server:
-    - `view` grants `canView` only (`403` on `/download`).
-    - `download` grants `canView` and `canDownload` (`403` on `/shares`, `/revoke`, `/audit`, `DELETE`).
-    - `owner` and `admin` grant `canManage`.
-  - Denied attempts are recorded as `access_denied` in `audit_logs`.
-- **Verification:**
-  - `G3: Permission levels enforced server-side & active script uploads are neutralized on inline view`
-  - `G4: Owners only — grantee cannot share, revoke, inspect shares, read doc audit, or delete; admin is permitted`
-
----
-
-## 4. Privilege Escalation & Session Hijacking / Replay
-
-- **Threat:**
-  1. A user supplies `"role": "admin"` in the `/api/auth/register` JSON body.
-  2. An attacker steals or replays a session cookie after logout, or uses an expired session.
-  3. An attacker reads the `sessions` table and impersonates active sessions.
-- **Mitigation:**
-  - `/api/auth/register` ignores any client-supplied `role` and hardcodes `role = 'user'`.
-  - Passwords are salted and hashed with `crypto.scrypt` (`server/src/services/security.ts`) and verified using `crypto.timingSafeEqual`.
-  - Sessions are opaque 256-bit random tokens sent in `HttpOnly; SameSite=Lax` cookies; the database stores only `SHA-256(token)` (`sessions.id`), plus `expires_at` and `revoked_at`.
-  - `/api/auth/logout` sets `revoked_at` in the database so replaying the old cookie immediately returns `401`.
-- **Verification:**
-  - `Auth & Sessions: blocks role escalation on register, enforces auth, and invalidates session on logout`
-  - `Concurrency & Edge Cases: ... rejects expired sessions ...`
-
----
-
-## 5. Stored XSS via Uploaded HTML / SVG Documents
-
-- **Threat:** A malicious user uploads an `.html` or `.svg` file containing `<script>` tags and shares it with a victim. When the victim opens `/api/documents/:id/view` inline on the same origin, the script executes in the victim's browser session.
-- **Mitigation:**
-  - On `/view`, scriptable MIME types (`text/html`, `application/xhtml+xml`, `image/svg+xml`, `application/javascript`, `text/javascript`, `text/xml`, `application/xml`) are downgraded to `text/plain; charset=utf-8`.
-  - All `/view` responses include `Content-Security-Policy: default-src 'none'; sandbox` and `X-Content-Type-Options: nosniff`.
-  - Session cookies are `HttpOnly`, preventing JavaScript access even if a script ever ran.
-- **Verification:** `G3: Permission levels enforced server-side & active script uploads are neutralized on inline view`.
-
----
-
-## 6. Path Traversal & HTTP Response Header Injection in Filenames
-
-- **Threat:** An uploader supplies a filename like `../../evil\r\nSet-Cookie: ...` to break out of storage paths or inject headers into `Content-Disposition`.
-- **Mitigation:**
-  - Files are stored in DB `BLOB`/`BYTEA` keyed by server-generated UUIDs, eliminating filesystem path traversal.
-  - `sanitizeFilename` and `buildContentDisposition` (`server/src/routes/documents.ts`) strip `\r`, `\n`, `\0`, `"`, `\`, and `/` and RFC-5987 encode `filename*`.
-- **Verification:** `Concurrency & Edge Cases: ... sanitizes filenames ...`.
-
----
-
-## 7. Audit Log Tampering, Gaps, or Deletion (G5)
-
-- **Threat:**
-  1. A user or attacker calls `POST`/`PUT`/`PATCH`/`DELETE` on `/api/audit` to forge, alter, or delete log entries.
-  2. Concurrent requests create sequence gaps or fork the hash chain.
-  3. Out-of-band SQL `UPDATE` or `DELETE` alters historical records silently.
-  4. Deleting a document cascades and erases its audit history or prevents the owner from viewing it.
-- **Mitigation:**
-  - HTTP `POST`, `PUT`, `PATCH`, `DELETE` on `/api/audit` and `/api/audit/:entryId` explicitly return `405 Method Not Allowed`.
-  - Database triggers (`audit_logs_no_update`, `audit_logs_no_delete` in both SQLite and PostgreSQL) abort any `UPDATE` or `DELETE` on `audit_logs`.
-  - Every audit write runs inside an exclusive transaction (`BEGIN IMMEDIATE` in SQLite with async mutex; `LOCK TABLE audit_logs IN EXCLUSIVE MODE` in PostgreSQL) assigning `seq = lastSeq + 1` and chaining `entry_hash = SHA-256(canonical_fields + prev_hash)`.
-  - `GET /api/audit/verify` (`verifyAuditChain`) recomputes every row's hash and checks contiguous `seq` numbers from `1` to head, detecting any gap, reordering, or modification.
-  - `audit_logs` stores `document_owner_id` and `document_title` as immutable snapshots without `ON DELETE CASCADE`, so owners retain the full trail even after deleting a document.
-- **Verification:**
-  - `G5: Audit trail records every action once, blocks HTTP/SQL mutations, isolates logs, and detects tampering`
-  - `Concurrency & Edge Cases: ... preserves contiguous audit chain under concurrent requests`.
+| Threat | Attack Scenario | Potential Impact | Security Mitigation | Relevant Backend Implementation | Test Proof |
+|---|---|---|---|---|---|
+| **1. IDOR & Direct Object Reference** | Authenticated User C enumerates or swaps `documentId` in `GET /api/documents/:id`, `/view`, `/download`, or `/audit`. | Unauthorized disclosure of confidential documents belonging to other users. | 128-bit UUIDv4 IDs (`crypto.randomUUID()`); every endpoint calls `resolveDocumentAccess(db, req.user, id)` checking `owner_id`, `admin`, or active share (`revoked_at IS NULL`); blobs stored in `document_blobs` DB table (no public static URLs). | `server/src/services/authz.ts`, `server/src/routes/documents.ts` | `TEST 1 & TEST 6` |
+| **2. Unauthorized Document Access (Unshared / Unauthenticated)** | Unauthenticated caller or unshared registered user calls `/api/documents`, `/api/dashboard`, `/api/profile`, `/api/audit`, or `/api/shares/:token`. | Complete bypass of access control if routes lack middleware. | `requireAuth` middleware applied to all protected routers; unauthenticated requests fail closed with `401`. | `server/src/middleware/auth.ts`, `server/src/app.ts` | `TEST 1`, `TEST 11` |
+| **3. Permission Bypass (`VIEW` -> `DOWNLOAD`)** | User B has `VIEW` permission, bypasses the UI, and directly calls `GET /api/documents/:id/download` or `/api/shares/:token/download`, or opens a `.docx` `/view` link hoping the browser saves it. | Unauthorized exfiltration of original files meant to be read-only. | `canDownload(access)` strictly rejects `view` access with `403 Forbidden` and logs `access_denied`. Client `ViewerModal` blocks inline iframe auto-download for binary Office types. | `server/src/services/authz.ts`, `server/src/routes/documents.ts`, `client/src/ViewerModal.tsx` | `TEST 2 & TEST 7` |
+| **4. Privilege Escalation & Mass Assignment** | User registers with `{"role":"admin"}`, or sends `{"role":"admin","status":"active","email":"..."}` to `PATCH /api/profile`. | Non-admin user gains system-wide admin privileges over all documents and audit logs. | `/api/auth/register` hardcodes `role = 'user'`; `PATCH /api/profile` explicitly rejects requests containing `role`, `status`, `id`, or `email` with `403 Forbidden` and only updates `name`. | `server/src/routes/auth.ts`, `server/src/routes/profile.ts` | `TEST 12` |
+| **5. Non-Owner Sharing, Revoking, or Deleting (G4)** | Recipient User B (even with `DOWNLOAD` permission) calls `POST /shares`, `PATCH /shares/:target`, `DELETE /shares/:target`, or `DELETE /api/documents/:id`. | Recipient leaks documents to third parties or destroys owner's data. | `canManage(access)` permits only `owner` or `admin`; all other callers receive `403 Forbidden` and write `access_denied`. Owner identity always comes from `req.user.id`, never from request body. | `server/src/services/authz.ts`, `server/src/routes/documents.ts` | `TEST 5` |
+| **6. Revoked-Link & Stale-Cache Reuse (G2)** | After User A revokes User B (or downgrades permission via `PATCH`), User B replays an old `/api/documents/:id/download` URL, old `/share/:token` link, or relies on browser cache; or User C steals User B's share token. | Continued unauthorized access after revocation. | Every request checks live `document_shares.revoked_at IS NULL` and `share.user_id === req.user.id`. `PATCH` and re-share rotate `share_token` and mark prior row `revoked_at`. Responses send `Cache-Control: no-store, no-cache, must-revalidate, private`, `Pragma: no-cache`, `Expires: 0`. | `server/src/services/authz.ts`, `server/src/routes/documents.ts`, `server/src/routes/shares.ts` | `TEST 3 & TEST 4`, `TEST 2 & TEST 7` |
+| **7. Session Theft, Replay & Weak Session Hygiene** | Attacker replays a logged-out session cookie, uses an expired session, reads DB `sessions` table, or steals an old session after password reset. | Account takeover. | 256-bit random tokens (`generateOpaqueToken`); DB stores `SHA-256(token)` as `sessions.id`; cookies are `HttpOnly; SameSite=Lax` (+ `Secure` over HTTPS); `/logout` sets `revoked_at`; password change revokes all other active sessions; user can revoke other sessions via `DELETE /api/profile/sessions/:publicId` (scoped by `user_id`). | `server/src/middleware/auth.ts`, `server/src/routes/auth.ts`, `server/src/routes/profile.ts` | `TEST 12` |
+| **8. Password Brute-Force & Credential Enumeration** | Automated guessing against `/api/auth/login`, `/api/auth/register`, or `/api/profile/password`, or probing emails via login error messages. | Unauthorized account login or user email enumeration. | Passwords hashed with salted `crypto.scrypt` (`N=16384, r=8, p=1`) and compared via `crypto.timingSafeEqual`. Sliding-window IP rate limiter returns `429`. Login returns uniform `401 Invalid email or password` for both unknown emails and bad passwords. | `server/src/services/security.ts`, `server/src/middleware/rateLimit.ts`, `server/src/routes/auth.ts` | `TEST 8/9/14` (`login_failed`), `Upload Validation & Rate Limiting` |
+| **9. Malicious File Uploads & Stored XSS** | Uploader sends `.exe` disguised as `.pdf`, empty 0-byte payload, or `.html`/`.svg` containing `<script>` tags to execute JS in victim's origin on `/view`. | Malware distribution or Same-Origin XSS stealing user actions. | `validateUploadedFile` blocks executable extensions (`.exe`, `.bat`, `.ps1`, `.sh`, etc.) and PE/ELF headers, validates magic bytes (`%PDF-`, PNG, JPEG, GIF, WebP, OpenXML `PK`), rejects 0-byte files, caps at 15 MB. Inline `/view` downgrades scriptable MIME types (`html`, `svg`, `js`, `xml`) to `text/plain` with `Content-Security-Policy: default-src 'none'; sandbox` and `X-Content-Type-Options: nosniff`. | `server/src/services/fileValidation.ts`, `server/src/routes/documents.ts` | `TEST 2 & TEST 7`, `Upload Validation & Rate Limiting` |
+| **10. Path Traversal & Header Injection** | Uploader submits filename `../../evil\r\nSet-Cookie: x=1` to escape storage directory or inject response headers. | Arbitrary file overwrite/read or HTTP response splitting. | Files are stored in DB `document_blobs` under server UUID `storage_key` (`${docId}${ext}`), never filesystem paths. Filenames are stripped of `\r`, `\n`, `\0`, `/`, `\`, `"` and RFC-5987 encoded in `Content-Disposition`. | `server/src/services/fileValidation.ts`, `server/src/routes/documents.ts` | `Upload Validation & Rate Limiting` |
+| **11. Audit Log Tampering, Forgery, or Deletion (G5)** | Attacker sends `POST`/`PUT`/`PATCH`/`DELETE /api/audit`, or alters/deletes a historical `audit_logs` row via SQL, or deletes a document to erase its trail. | Destruction of forensic evidence of who accessed/shared confidential documents. | HTTP mutation methods on `/api/audit*` return `405`. SQL triggers (`audit_logs_no_update`, `audit_logs_no_delete`) abort `UPDATE`/`DELETE`. Every entry links `prev_hash` -> `SHA-256(canonical_fields)` verified by `verifyAuditChain`. `audit_logs` stores `document_owner_id` & `document_title` snapshots without `ON DELETE CASCADE`. | `server/src/services/audit.ts`, `server/src/routes/audit.ts`, `server/src/db/migrate.ts` | `TEST 8, TEST 9 & TEST 14` |
+| **12. Concurrency Race Conditions on Audit Chain** | Two simultaneous view/download/share requests compute the same `seq` or `prev_hash`, causing sequence gaps or forked chains. | Broken or inconsistent hash chain under load. | Audit appends execute inside exclusive transactions: async mutex + `BEGIN IMMEDIATE` in SQLite, `LOCK TABLE audit_logs IN EXCLUSIVE MODE` in PostgreSQL, assigning `seq = lastSeq + 1` atomically. | `server/src/db/sqlite.ts`, `server/src/db/postgres.ts`, `server/src/services/audit.ts` | `TEST 10` |
+| **13. Sensitive Information Leakage** | Exposing `password_hash`, raw `session` tokens, internal stack traces, or other owners' audit logs/documents in API responses. | Credential or metadata leakage. | Auth/profile endpoints return explicit safe fields only (`sessions.id` hash is never exposed—only `public_id`); `/api/audit` scopes ordinary users to `document_owner_id = user.id` or their own `actor_id` when `document_id IS NULL`; centralized error handler hides stack traces behind `500 Internal server error`. | `server/src/routes/profile.ts`, `server/src/routes/audit.ts`, `server/src/app.ts` | `TEST 8/9/14`, `TEST 12` |

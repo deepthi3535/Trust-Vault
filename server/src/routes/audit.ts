@@ -15,7 +15,9 @@ export function createAuditRouter(db: DbClient): Router {
       const user = req.user!;
       const actionFilter = typeof req.query.action === 'string' ? req.query.action.trim() : '';
       const documentIdFilter = typeof req.query.documentId === 'string' ? req.query.documentId.trim() : '';
-      const limit = Math.min(Math.max(Number(req.query.limit ?? 100) || 100, 1), 500);
+      const searchFilter = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : '';
+      const page = Math.max(Number(req.query.page ?? 1) || 1, 1);
+      const pageSize = Math.min(Math.max(Number(req.query.pageSize ?? req.query.limit ?? 50) || 50, 1), 200);
 
       const conditions: string[] = [];
       const params: Array<string | number> = [];
@@ -36,13 +38,30 @@ export function createAuditRouter(db: DbClient): Router {
         conditions.push(`document_id = $${params.length}`);
       }
 
+      if (searchFilter) {
+        params.push(`%${searchFilter}%`);
+        const sIdx = params.length;
+        conditions.push(
+          `(LOWER(actor_email) LIKE $${sIdx} OR LOWER(COALESCE(document_title, '')) LIKE $${sIdx} OR LOWER(COALESCE(target_user_email, '')) LIKE $${sIdx} OR LOWER(COALESCE(document_id, '')) LIKE $${sIdx})`
+        );
+      }
+
       const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-      params.push(limit);
-      const limitParam = `$${params.length}`;
+      const countRow = await db.queryOne<{ count: number | string }>(
+        `SELECT COUNT(*) AS count FROM audit_logs ${whereClause}`,
+        params
+      );
+      const total = Number(countRow?.count ?? 0);
+      const totalPages = Math.max(1, Math.ceil(total / pageSize));
+      const offset = (page - 1) * pageSize;
+
+      const pagedParams = [...params, pageSize, offset];
+      const limitParam = `$${pagedParams.length - 1}`;
+      const offsetParam = `$${pagedParams.length}`;
 
       const entries = await db.query<AuditLogRow>(
-        `SELECT * FROM audit_logs ${whereClause} ORDER BY seq DESC LIMIT ${limitParam}`,
-        params
+        `SELECT * FROM audit_logs ${whereClause} ORDER BY seq DESC LIMIT ${limitParam} OFFSET ${offsetParam}`,
+        pagedParams
       );
 
       res.status(200).json({
@@ -50,13 +69,17 @@ export function createAuditRouter(db: DbClient): Router {
           ...e,
           seq: Number(e.seq),
         })),
+        total,
+        page,
+        pageSize,
+        totalPages,
       });
     } catch (err) {
       next(err);
     }
   });
 
-  // Verify the entire hash chain integrity (available to authenticated users; returns aggregate integrity status without leaking other users' records)
+  // Verify the entire hash chain integrity
   router.get('/verify', async (_req, res, next) => {
     try {
       const result = await verifyAuditChain(db);
@@ -66,7 +89,7 @@ export function createAuditRouter(db: DbClient): Router {
     }
   });
 
-  // Explicitly refuse any attempt to edit or delete audit entries
+  // Explicitly refuse any attempt to create, edit, or delete audit entries
   router.all('/', (_req, res) => {
     res.status(405).json({ error: 'Audit trail is strictly append-only; modifications are forbidden' });
   });

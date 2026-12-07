@@ -8,7 +8,8 @@ import {
   createAuthMiddleware,
   setSessionCookie,
 } from '../middleware/auth.js';
-import { appendAuditLog } from '../services/audit.js';
+import { createRateLimiter } from '../middleware/rateLimit.js';
+import { appendAuditLog, recordStandaloneAudit } from '../services/audit.js';
 import {
   generateOpaqueToken,
   getClientIp,
@@ -19,11 +20,19 @@ import {
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export function createAuthRouter(db: DbClient): Router {
+export function createAuthRouter(db: DbClient, options?: { disableRateLimit?: boolean }): Router {
   const router = Router();
   const { requireAuth } = createAuthMiddleware(db);
 
-  router.post('/register', async (req, res, next) => {
+  const authRateLimiter = createRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    maxRequests: 30,
+    keyPrefix: 'auth',
+    message: 'Too many authentication attempts. Please try again later.',
+    disabled: options?.disableRateLimit,
+  });
+
+  router.post('/register', authRateLimiter, async (req, res, next) => {
     try {
       const rawEmail = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
       const rawName = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
@@ -52,21 +61,23 @@ export function createAuthRouter(db: DbClient): Router {
       const passwordHash = await hashPassword(password);
       const rawToken = generateOpaqueToken(32);
       const sessionId = hashSessionToken(rawToken);
+      const sessionPublicId = crypto.randomUUID();
       const now = new Date();
       const expiresAt = new Date(now.getTime() + SESSION_TTL_MS);
       const ipAddress = getClientIp(req);
+      const userAgent = String(req.headers['user-agent'] || 'unknown').slice(0, 200);
 
       await db.transaction(
         async (tx) => {
           await tx.execute(
-            `INSERT INTO users (id, email, name, password_hash, role, created_at)
-             VALUES ($1, $2, $3, $4, 'user', $5)`,
+            `INSERT INTO users (id, email, name, password_hash, role, status, created_at)
+             VALUES ($1, $2, $3, $4, 'user', 'active', $5)`,
             [userId, rawEmail, rawName, passwordHash, now.toISOString()]
           );
           await tx.execute(
-            `INSERT INTO sessions (id, user_id, created_at, expires_at, revoked_at)
-             VALUES ($1, $2, $3, $4, NULL)`,
-            [sessionId, userId, now.toISOString(), expiresAt.toISOString()]
+            `INSERT INTO sessions (id, public_id, user_id, ip_address, user_agent, created_at, expires_at, revoked_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, NULL)`,
+            [sessionId, sessionPublicId, userId, ipAddress, userAgent, now.toISOString(), expiresAt.toISOString()]
           );
           await appendAuditLog(tx, {
             actorId: userId,
@@ -86,6 +97,8 @@ export function createAuthRouter(db: DbClient): Router {
           email: rawEmail,
           name: rawName,
           role: 'user',
+          status: 'active',
+          created_at: now.toISOString(),
         },
       });
     } catch (err) {
@@ -93,10 +106,11 @@ export function createAuthRouter(db: DbClient): Router {
     }
   });
 
-  router.post('/login', async (req, res, next) => {
+  router.post('/login', authRateLimiter, async (req, res, next) => {
     try {
       const rawEmail = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
       const password = typeof req.body?.password === 'string' ? req.body.password : '';
+      const ipAddress = getClientIp(req);
 
       if (!rawEmail || !password) {
         res.status(400).json({ error: 'Email and password are required' });
@@ -109,31 +123,48 @@ export function createAuthRouter(db: DbClient): Router {
         name: string;
         password_hash: string;
         role: 'user' | 'admin';
-      }>('SELECT id, email, name, password_hash, role FROM users WHERE email = $1', [rawEmail]);
+        status: string;
+        created_at: string;
+      }>('SELECT id, email, name, password_hash, role, status, created_at FROM users WHERE email = $1', [rawEmail]);
 
-      if (!user) {
+      if (!user || user.status !== 'active') {
+        await recordStandaloneAudit(db, {
+          actorId: null,
+          actorEmail: rawEmail,
+          action: 'login_failed',
+          details: { reason: 'invalid_credentials' },
+          ipAddress,
+        });
         res.status(401).json({ error: 'Invalid email or password' });
         return;
       }
 
       const valid = await verifyPassword(password, user.password_hash);
       if (!valid) {
+        await recordStandaloneAudit(db, {
+          actorId: user.id,
+          actorEmail: user.email,
+          action: 'login_failed',
+          details: { reason: 'invalid_password' },
+          ipAddress,
+        });
         res.status(401).json({ error: 'Invalid email or password' });
         return;
       }
 
       const rawToken = generateOpaqueToken(32);
       const sessionId = hashSessionToken(rawToken);
+      const sessionPublicId = crypto.randomUUID();
       const now = new Date();
       const expiresAt = new Date(now.getTime() + SESSION_TTL_MS);
-      const ipAddress = getClientIp(req);
+      const userAgent = String(req.headers['user-agent'] || 'unknown').slice(0, 200);
 
       await db.transaction(
         async (tx) => {
           await tx.execute(
-            `INSERT INTO sessions (id, user_id, created_at, expires_at, revoked_at)
-             VALUES ($1, $2, $3, $4, NULL)`,
-            [sessionId, user.id, now.toISOString(), expiresAt.toISOString()]
+            `INSERT INTO sessions (id, public_id, user_id, ip_address, user_agent, created_at, expires_at, revoked_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, NULL)`,
+            [sessionId, sessionPublicId, user.id, ipAddress, userAgent, now.toISOString(), expiresAt.toISOString()]
           );
           await appendAuditLog(tx, {
             actorId: user.id,
@@ -153,6 +184,8 @@ export function createAuthRouter(db: DbClient): Router {
           email: user.email,
           name: user.name,
           role: user.role,
+          status: user.status,
+          created_at: user.created_at,
         },
       });
     } catch (err) {
