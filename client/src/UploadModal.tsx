@@ -1,18 +1,12 @@
 import { useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react';
 import { motion } from 'framer-motion';
-import { CheckCircle2, FileUp, Upload, X } from 'lucide-react';
+import { CheckCircle2, FileUp, FolderLock, Upload, X } from 'lucide-react';
 import { api, ApiError, type OwnedDocument } from './api';
-import { FloatingFolder3D } from './components/Security3D';
+import { formatBytes } from './components/DocumentViews';
 
 interface UploadModalProps {
   onClose: () => void;
   onUploaded: (doc: OwnedDocument) => void;
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
 const MAX_BYTES = 15 * 1024 * 1024;
@@ -75,30 +69,29 @@ export function UploadModal({ onClose, onUploaded }: UploadModalProps) {
   }
 
   return (
-    <div className="tv-modal-backdrop" onClick={() => !uploading && onClose()}>
+    <div className="obs-modal-backdrop" onClick={() => !uploading && onClose()}>
       <motion.div
-        className="tv-modal"
+        className="obs-modal"
         role="dialog"
         aria-modal="true"
         aria-labelledby="upload-modal-title"
-        initial={{ opacity: 0, scale: 0.96, y: 12 }}
+        initial={{ opacity: 0, scale: 0.96, y: 10 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.96, y: 12 }}
-        transition={{ duration: 0.2 }}
+        transition={{ duration: 0.18 }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="tv-modal-header">
+        <div className="obs-modal-header">
           <div>
-            <h3 id="upload-modal-title" style={{ margin: 0, fontSize: '1.05rem' }}>
+            <h3 id="upload-modal-title" style={{ margin: 0, fontSize: '1.02rem' }}>
               Upload Confidential Document
             </h3>
-            <div className="tv-muted" style={{ fontSize: '0.8rem' }}>
-              Max 15 MB · Private by default · Magic-byte & SHA-256 verified
+            <div className="obs-muted" style={{ fontSize: '0.78rem' }}>
+              Max 15 MB · Private by default · Magic-byte &amp; SHA-256 verified
             </div>
           </div>
           <button
             type="button"
-            className="tv-btn tv-btn-sm"
+            className="obs-btn obs-btn-sm"
             aria-label="Close upload modal"
             disabled={uploading}
             onClick={onClose}
@@ -107,33 +100,29 @@ export function UploadModal({ onClose, onUploaded }: UploadModalProps) {
           </button>
         </div>
 
-        <div className="tv-modal-body">
+        <div className="obs-modal-body">
           {error && (
-            <div className="tv-alert tv-alert-error" role="alert">
+            <div className="obs-alert obs-alert-error" role="alert">
               {error}
             </div>
           )}
 
           {uploadedDoc ? (
-            <motion.div
-              initial={{ opacity: 0, scale: 0.96 }}
-              animate={{ opacity: 1, scale: 1 }}
-              style={{ textAlign: 'center', padding: '18px 8px' }}
-            >
-              <CheckCircle2 size={46} color="#16A36A" />
-              <h4 style={{ margin: '12px 0 6px', fontSize: '1.1rem' }}>Stored in Private Vault</h4>
-              <p className="tv-muted" style={{ margin: '0 0 18px' }}>
-                <strong>{uploadedDoc.title}</strong> ({formatBytes(uploadedDoc.size_bytes)}) is now
-                encrypted and accessible only by you.
+            <div style={{ textAlign: 'center', padding: '18px 8px' }}>
+              <CheckCircle2 size={44} color="#22C55E" />
+              <h4 style={{ margin: '12px 0 6px', fontSize: '1.08rem' }}>Stored in Private Vault</h4>
+              <p className="obs-muted" style={{ margin: '0 0 18px' }}>
+                <strong>{uploadedDoc.title}</strong> ({formatBytes(uploadedDoc.size_bytes)}) is stored
+                privately and accessible only to you.
               </p>
-              <button type="button" className="tv-btn tv-btn-primary" onClick={onClose}>
+              <button type="button" className="obs-btn obs-btn-primary" onClick={onClose}>
                 Done
               </button>
-            </motion.div>
+            </div>
           ) : (
             <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
               <div
-                className={`tv-dropzone ${dragging ? 'dragging' : ''}`}
+                className={`obs-dropzone ${dragging ? 'dragging' : ''}`}
                 onDragOver={(e) => {
                   e.preventDefault();
                   setDragging(true);
@@ -142,17 +131,16 @@ export function UploadModal({ onClose, onUploaded }: UploadModalProps) {
                 onDrop={handleDrop}
                 onClick={() => !uploading && inputRef.current?.click()}
               >
-                <FloatingFolder3D label={file ? 'Ready for Vault' : 'Drop Confidential File'} />
-
-                <div style={{ marginTop: 12 }}>
-                  <div style={{ fontWeight: 700, fontSize: '0.96rem' }}>
-                    {file ? file.name : 'Drag & drop your file here'}
-                  </div>
-                  <div className="tv-muted" style={{ fontSize: '0.8rem', marginTop: 4 }}>
-                    {file
-                      ? `${formatBytes(file.size)} · ${file.type || 'Detected on server'}`
-                      : 'PDF, DOCX, XLSX, PPTX, TXT, MD, CSV, JSON, PNG, JPG, GIF, WEBP (max 15 MB)'}
-                  </div>
+                <span className="obs-stat-icon" style={{ margin: '0 auto 10px' }}>
+                  <FolderLock size={20} />
+                </span>
+                <div style={{ fontWeight: 600, fontSize: '0.94rem' }}>
+                  {file ? file.name : 'Drag & drop a confidential file here'}
+                </div>
+                <div className="obs-muted" style={{ fontSize: '0.78rem', marginTop: 4 }}>
+                  {file
+                    ? `${formatBytes(file.size)} · ${file.type || 'Verified on server'}`
+                    : 'Supported: PDF, DOCX, XLSX, PPTX, TXT, MD, CSV, JSON, PNG, JPG, GIF, WEBP (max 15 MB)'}
                 </div>
 
                 <input
@@ -164,8 +152,8 @@ export function UploadModal({ onClose, onUploaded }: UploadModalProps) {
 
                 <button
                   type="button"
-                  className="tv-btn tv-btn-sm"
-                  style={{ marginTop: 12 }}
+                  className="obs-btn obs-btn-sm"
+                  style={{ marginTop: 14 }}
                   disabled={uploading}
                   onClick={(e) => {
                     e.stopPropagation();
@@ -173,15 +161,15 @@ export function UploadModal({ onClose, onUploaded }: UploadModalProps) {
                   }}
                 >
                   <FileUp size={14} />
-                  {file ? 'Select Another File' : 'Select File'}
+                  {file ? 'Select Another File' : 'Choose File'}
                 </button>
               </div>
 
-              <div className="tv-field">
+              <div className="obs-field">
                 <label htmlFor="modal-doc-title">Document Title (optional)</label>
                 <input
                   id="modal-doc-title"
-                  className="tv-input"
+                  className="obs-input"
                   type="text"
                   disabled={uploading}
                   value={title}
@@ -197,26 +185,26 @@ export function UploadModal({ onClose, onUploaded }: UploadModalProps) {
                       display: 'flex',
                       justifyContent: 'space-between',
                       fontSize: '0.78rem',
-                      fontWeight: 700,
+                      fontWeight: 600,
                       marginBottom: 6,
                     }}
                   >
-                    <span>Uploading & verifying integrity on server...</span>
+                    <span>Uploading &amp; verifying on server...</span>
                     <span>{progress}%</span>
                   </div>
-                  <div className="tv-progress-track">
-                    <div className="tv-progress-fill" style={{ width: `${progress}%` }} />
+                  <div className="obs-progress-track">
+                    <div className="obs-progress-fill" style={{ width: `${progress}%` }} />
                   </div>
                 </div>
               )}
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-                <button type="button" className="tv-btn" disabled={uploading} onClick={onClose}>
+                <button type="button" className="obs-btn" disabled={uploading} onClick={onClose}>
                   Cancel
                 </button>
-                <button type="submit" className="tv-btn tv-btn-primary" disabled={!file || uploading}>
+                <button type="submit" className="obs-btn obs-btn-primary" disabled={!file || uploading}>
                   <Upload size={15} />
-                  {uploading ? 'Encrypting & Uploading...' : 'Upload to Vault'}
+                  {uploading ? 'Uploading...' : 'Upload to Vault'}
                 </button>
               </div>
             </form>

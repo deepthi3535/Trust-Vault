@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Eye, EyeOff, Lock, ShieldCheck } from 'lucide-react';
+import { Eye, EyeOff, Lock } from 'lucide-react';
 import { api, ApiError, type User } from './api';
-import { SecurityNodesFlow3D, SecurityVault3D } from './components/Security3D';
+import { ObsidianVisual } from './components/ObsidianVisual';
 
 interface AuthPageProps {
   initialMode?: 'login' | 'register';
@@ -18,10 +18,10 @@ function getPasswordStrength(password: string): { label: string; color: string; 
   if (/\d/.test(password)) score += 1;
   if (/[^A-Za-z0-9]/.test(password)) score += 1;
 
-  if (score <= 1) return { label: 'Weak', color: '#E64F65', pct: 25 };
-  if (score <= 2) return { label: 'Fair', color: '#F2A63B', pct: 50 };
-  if (score <= 3) return { label: 'Good', color: '#328BFF', pct: 75 };
-  return { label: 'Strong', color: '#16A36A', pct: 100 };
+  if (score <= 1) return { label: 'Weak', color: '#EF4444', pct: 25 };
+  if (score <= 2) return { label: 'Fair', color: '#F59E0B', pct: 50 };
+  if (score <= 3) return { label: 'Good', color: '#38BDF8', pct: 75 };
+  return { label: 'Strong', color: '#22C55E', pct: 100 };
 }
 
 export function AuthPage({ initialMode = 'login', onAuthenticated }: AuthPageProps) {
@@ -67,72 +67,45 @@ export function AuthPage({ initialMode = 'login', onAuthenticated }: AuthPagePro
   }
 
   return (
-    <div className="tv-auth-shell">
-      {/* Left 3D Futuristic Security Showcase */}
-      <section className="tv-auth-left">
-        <div className="tv-brand">
-          <span className="tv-brand-icon">
-            <ShieldCheck size={20} />
-          </span>
-          <span className="tv-brand-text">
-            Trust<span className="tv-brand-accent">Vault</span>
-          </span>
-        </div>
-
-        <div className="tv-auth-hero-copy">
-          <div className="tv-auth-pill">
-            <span className="tv-pulse-dot" />
-            <span>Zero-Trust Security Studio</span>
-          </div>
-          <h1 className="tv-auth-headline">
-            Your Data. <span>Your Control.</span>
-          </h1>
-          <p className="tv-auth-desc">
-            Securely share confidential documents with intelligent zero-trust protection,
-            immediate link revocation, and a tamper-evident SHA-256 audit chain.
-          </p>
-        </div>
-
-        <SecurityVault3D />
-
-        <SecurityNodesFlow3D />
+    <div className="obs-auth-shell">
+      <section className="obs-auth-left">
+        <ObsidianVisual />
       </section>
 
-      {/* Right Glassmorphic Auth Form */}
-      <section className="tv-auth-right">
+      <section className="obs-auth-right">
         <AnimatePresence mode="wait">
           <motion.div
             key={mode}
-            className="tv-auth-card"
-            initial={{ opacity: 0, y: 12 }}
+            className="obs-auth-card"
+            initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -12 }}
-            transition={{ duration: 0.22 }}
+            exit={{ opacity: 0, y: -10 }}
+            transition={{ duration: 0.2 }}
           >
-            <div style={{ marginBottom: 20 }}>
-              <h2 style={{ margin: 0, fontSize: '1.55rem', fontWeight: 800, letterSpacing: '-0.025em' }}>
-                {mode === 'login' ? 'Welcome Back' : 'Create Your Vault Account'}
+            <div style={{ marginBottom: 22 }}>
+              <h2 style={{ margin: 0, fontSize: '1.5rem', fontWeight: 700, letterSpacing: '-0.02em' }}>
+                {mode === 'login' ? 'Sign In to TrustVault' : 'Create Security Profile'}
               </h2>
-              <p className="tv-muted" style={{ margin: '6px 0 0' }}>
+              <p className="obs-muted" style={{ margin: '6px 0 0' }}>
                 {mode === 'login'
-                  ? 'Authenticate with server-verified session credentials.'
-                  : 'Documents you upload are private by default until explicitly shared.'}
+                  ? 'Enter your credentials to access your private document vault.'
+                  : 'Uploaded documents remain private by default until shared.'}
               </p>
             </div>
 
             {error && (
-              <div className="tv-alert tv-alert-error" role="alert">
+              <div className="obs-alert obs-alert-error" role="alert">
                 {error}
               </div>
             )}
 
             <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               {mode === 'register' && (
-                <div className="tv-field">
+                <div className="obs-field">
                   <label htmlFor="auth-name">Full Name</label>
                   <input
                     id="auth-name"
-                    className="tv-input"
+                    className="obs-input"
                     type="text"
                     required
                     autoComplete="name"
@@ -143,11 +116,11 @@ export function AuthPage({ initialMode = 'login', onAuthenticated }: AuthPagePro
                 </div>
               )}
 
-              <div className="tv-field">
-                <label htmlFor="auth-email">Email Address</label>
+              <div className="obs-field">
+                <label htmlFor="auth-email">Email</label>
                 <input
                   id="auth-email"
-                  className="tv-input"
+                  className="obs-input"
                   type="email"
                   required
                   autoComplete="email"
@@ -157,12 +130,12 @@ export function AuthPage({ initialMode = 'login', onAuthenticated }: AuthPagePro
                 />
               </div>
 
-              <div className="tv-field">
+              <div className="obs-field">
                 <label htmlFor="auth-password">Password</label>
-                <div className="tv-eye-wrap">
+                <div className="obs-eye-wrap">
                   <input
                     id="auth-password"
-                    className="tv-input"
+                    className="obs-input"
                     type={showPassword ? 'text' : 'password'}
                     required
                     minLength={8}
@@ -173,7 +146,7 @@ export function AuthPage({ initialMode = 'login', onAuthenticated }: AuthPagePro
                   />
                   <button
                     type="button"
-                    className="tv-eye-btn"
+                    className="obs-eye-btn"
                     aria-label={showPassword ? 'Hide password' : 'Show password'}
                     onClick={() => setShowPassword((v) => !v)}
                   >
@@ -183,26 +156,26 @@ export function AuthPage({ initialMode = 'login', onAuthenticated }: AuthPagePro
 
                 {mode === 'register' && password.length > 0 && (
                   <div>
-                    <div className="tv-strength-bar">
+                    <div className="obs-strength-bar">
                       <div
-                        className="tv-strength-fill"
+                        className="obs-strength-fill"
                         style={{ width: `${strength.pct}%`, background: strength.color }}
                       />
                     </div>
-                    <div style={{ fontSize: '0.74rem', fontWeight: 700, color: strength.color, marginTop: 3 }}>
-                      Password Strength: {strength.label}
+                    <div style={{ fontSize: '0.73rem', fontWeight: 600, color: strength.color, marginTop: 4 }}>
+                      Strength: {strength.label}
                     </div>
                   </div>
                 )}
               </div>
 
               {mode === 'register' && (
-                <div className="tv-field">
+                <div className="obs-field">
                   <label htmlFor="auth-confirm">Confirm Password</label>
-                  <div className="tv-eye-wrap">
+                  <div className="obs-eye-wrap">
                     <input
                       id="auth-confirm"
-                      className="tv-input"
+                      className="obs-input"
                       type={showConfirm ? 'text' : 'password'}
                       required
                       minLength={8}
@@ -213,7 +186,7 @@ export function AuthPage({ initialMode = 'login', onAuthenticated }: AuthPagePro
                     />
                     <button
                       type="button"
-                      className="tv-eye-btn"
+                      className="obs-eye-btn"
                       aria-label={showConfirm ? 'Hide confirm password' : 'Show confirm password'}
                       onClick={() => setShowConfirm((v) => !v)}
                     >
@@ -224,18 +197,18 @@ export function AuthPage({ initialMode = 'login', onAuthenticated }: AuthPagePro
               )}
 
               <button
-                className="tv-btn tv-btn-primary"
+                className="obs-btn obs-btn-primary"
                 type="submit"
                 disabled={busy}
-                style={{ marginTop: 6, padding: '12px 18px' }}
+                style={{ marginTop: 8, padding: '12px 16px' }}
               >
                 <Lock size={15} />
                 {busy
                   ? mode === 'login'
-                    ? 'Verifying Credentials...'
-                    : 'Creating Vault Account...'
+                    ? 'Authenticating...'
+                    : 'Creating Account...'
                   : mode === 'login'
-                    ? 'Sign In to TrustVault'
+                    ? 'Sign In'
                     : 'Create Account'}
               </button>
             </form>
@@ -246,10 +219,10 @@ export function AuthPage({ initialMode = 'login', onAuthenticated }: AuthPagePro
                 paddingTop: 16,
                 borderTop: '1px solid var(--border)',
                 textAlign: 'center',
-                fontSize: '0.88rem',
+                fontSize: '0.86rem',
               }}
             >
-              <span className="tv-muted">
+              <span className="obs-muted">
                 {mode === 'login' ? "Don't have an account? " : 'Already have an account? '}
               </span>
               <button
@@ -257,11 +230,11 @@ export function AuthPage({ initialMode = 'login', onAuthenticated }: AuthPagePro
                 style={{
                   background: 'transparent',
                   border: 'none',
-                  color: 'var(--violet)',
+                  color: 'var(--accent)',
                   fontWeight: 700,
                   cursor: 'pointer',
                   padding: 0,
-                  fontSize: '0.88rem',
+                  fontSize: '0.86rem',
                 }}
                 onClick={() => {
                   setError(null);
@@ -269,7 +242,7 @@ export function AuthPage({ initialMode = 'login', onAuthenticated }: AuthPagePro
                   setMode(mode === 'login' ? 'register' : 'login');
                 }}
               >
-                {mode === 'login' ? 'Create account' : 'Sign in instead'}
+                {mode === 'login' ? 'Create an account' : 'Sign in'}
               </button>
             </div>
           </motion.div>
