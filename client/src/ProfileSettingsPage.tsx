@@ -1,5 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
+  Eye,
+  EyeOff,
   Info,
   KeyRound,
   Laptop,
@@ -11,8 +13,10 @@ import {
   User as UserIcon,
 } from 'lucide-react';
 import { api, ApiError, type ProfileData, type SessionInfo, type User } from './api';
+import { PasswordPolicyChecklist } from './components/PasswordPolicyChecklist';
 import { ProfileCard } from './components/ProfileCard';
 import { LoadingSkeleton, PageHeader, StatCard } from './components/ui';
+import { evaluatePassword } from './utils/passwordPolicy';
 
 interface ProfileSettingsPageProps {
   mode: 'profile' | 'settings';
@@ -70,9 +74,15 @@ export function ProfileSettingsPage({
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [showCurPw, setShowCurPw] = useState(false);
+  const [showNewPw, setShowNewPw] = useState(false);
+  const [showConfPw, setShowConfPw] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
 
   const [error, setError] = useState<string | null>(null);
+
+  const newPwEval = evaluatePassword(newPassword, { email: user.email, name: user.name });
+  const newPwMismatch = confirmNewPassword.length > 0 && newPassword !== confirmNewPassword;
 
   async function loadAll() {
     setLoading(true);
@@ -114,6 +124,10 @@ export function ProfileSettingsPage({
     e.preventDefault();
     setError(null);
 
+    if (!newPwEval.allValid) {
+      setError('New password does not satisfy all security requirements');
+      return;
+    }
     if (newPassword !== confirmNewPassword) {
       setError('New passwords do not match');
       return;
@@ -121,7 +135,11 @@ export function ProfileSettingsPage({
 
     setChangingPassword(true);
     try {
-      const res = await api.changePassword({ currentPassword, newPassword });
+      const res = await api.changePassword({
+        currentPassword,
+        newPassword,
+        confirmPassword: confirmNewPassword,
+      });
       setCurrentPassword('');
       setNewPassword('');
       setConfirmNewPassword('');
@@ -464,41 +482,91 @@ export function ProfileSettingsPage({
                 <form onSubmit={handleChangePassword} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                   <div className="obs-field">
                     <label htmlFor="cur-pw">Current Password</label>
-                    <input
-                      id="cur-pw"
-                      className="obs-input"
-                      type="password"
-                      required
-                      value={currentPassword}
-                      onChange={(e) => setCurrentPassword(e.target.value)}
-                    />
+                    <div className="obs-eye-wrap">
+                      <input
+                        id="cur-pw"
+                        className="obs-input"
+                        type={showCurPw ? 'text' : 'password'}
+                        required
+                        autoComplete="current-password"
+                        value={currentPassword}
+                        onChange={(e) => setCurrentPassword(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="obs-eye-btn"
+                        aria-label={showCurPw ? 'Hide current password' : 'Show current password'}
+                        onClick={() => setShowCurPw((v) => !v)}
+                      >
+                        {showCurPw ? <EyeOff size={16} /> : <Eye size={16} />}
+                      </button>
+                    </div>
                   </div>
                   <div className="obs-field">
-                    <label htmlFor="new-pw">New Password (min 8 characters)</label>
-                    <input
-                      id="new-pw"
-                      className="obs-input"
-                      type="password"
-                      required
-                      minLength={8}
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                    />
+                    <label htmlFor="new-pw">New Password (8–128 characters)</label>
+                    <div className="obs-eye-wrap">
+                      <input
+                        id="new-pw"
+                        className="obs-input"
+                        type={showNewPw ? 'text' : 'password'}
+                        required
+                        minLength={8}
+                        maxLength={128}
+                        autoComplete="new-password"
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="obs-eye-btn"
+                        aria-label={showNewPw ? 'Hide new password' : 'Show new password'}
+                        onClick={() => setShowNewPw((v) => !v)}
+                      >
+                        {showNewPw ? <EyeOff size={16} /> : <Eye size={16} />}
+                      </button>
+                    </div>
+                    <PasswordPolicyChecklist password={newPassword} evaluation={newPwEval} />
                   </div>
                   <div className="obs-field">
                     <label htmlFor="conf-pw">Confirm New Password</label>
-                    <input
-                      id="conf-pw"
-                      className="obs-input"
-                      type="password"
-                      required
-                      minLength={8}
-                      value={confirmNewPassword}
-                      onChange={(e) => setConfirmNewPassword(e.target.value)}
-                    />
+                    <div className="obs-eye-wrap">
+                      <input
+                        id="conf-pw"
+                        className="obs-input"
+                        type={showConfPw ? 'text' : 'password'}
+                        required
+                        minLength={8}
+                        maxLength={128}
+                        autoComplete="new-password"
+                        value={confirmNewPassword}
+                        onChange={(e) => setConfirmNewPassword(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="obs-eye-btn"
+                        aria-label={showConfPw ? 'Hide confirm password' : 'Show confirm password'}
+                        onClick={() => setShowConfPw((v) => !v)}
+                      >
+                        {showConfPw ? <EyeOff size={16} /> : <Eye size={16} />}
+                      </button>
+                    </div>
+                    {newPwMismatch && (
+                      <div style={{ fontSize: '0.75rem', color: 'var(--danger)', fontWeight: 600 }}>
+                        New passwords do not match
+                      </div>
+                    )}
                   </div>
                   <div>
-                    <button type="submit" className="obs-btn obs-btn-primary" disabled={changingPassword}>
+                    <button
+                      type="submit"
+                      className="obs-btn obs-btn-primary"
+                      disabled={
+                        changingPassword ||
+                        !currentPassword ||
+                        !newPwEval.allValid ||
+                        newPassword !== confirmNewPassword
+                      }
+                    >
                       <Lock size={14} />
                       {changingPassword ? 'Updating...' : 'Update Password'}
                     </button>

@@ -1,9 +1,17 @@
+import crypto from 'node:crypto';
 import { Router } from 'express';
 import type { DbClient } from '../db/types.js';
-import { createAuthMiddleware } from '../middleware/auth.js';
+import { SESSION_TTL_MS, createAuthMiddleware, setSessionCookie } from '../middleware/auth.js';
 import { createRateLimiter } from '../middleware/rateLimit.js';
 import { appendAuditLog, type AuditLogRow } from '../services/audit.js';
-import { getClientIp, hashPassword, verifyPassword } from '../services/security.js';
+import { validatePasswordPolicy } from '../services/passwordPolicy.js';
+import {
+  generateOpaqueToken,
+  getClientIp,
+  hashPassword,
+  hashSessionToken,
+  verifyPassword,
+} from '../services/security.js';
 
 export function createProfileRouter(db: DbClient, options?: { disableRateLimit?: boolean }): Router {
   const router = Router();
@@ -118,17 +126,29 @@ export function createProfileRouter(db: DbClient, options?: { disableRateLimit?:
       const user = req.user!;
       const currentPassword = typeof req.body?.currentPassword === 'string' ? req.body.currentPassword : '';
       const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
+      const hasConfirm =
+        req.body &&
+        (Object.prototype.hasOwnProperty.call(req.body, 'confirmPassword') ||
+          Object.prototype.hasOwnProperty.call(req.body, 'confirmNewPassword'));
+      const confirmValue =
+        req.body?.confirmPassword !== undefined ? req.body.confirmPassword : req.body?.confirmNewPassword;
 
       if (!currentPassword || !newPassword) {
         res.status(400).json({ error: 'Current password and new password are required' });
         return;
       }
-      if (newPassword.length < 8 || newPassword.length > 128) {
-        res.status(400).json({ error: 'New password must be between 8 and 128 characters' });
+      if (hasConfirm && confirmValue !== newPassword) {
+        res.status(400).json({ error: 'New passwords do not match' });
         return;
       }
       if (currentPassword === newPassword) {
         res.status(400).json({ error: 'New password must differ from current password' });
+        return;
+      }
+
+      const policyCheck = validatePasswordPolicy(newPassword, { email: user.email, name: user.name });
+      if (!policyCheck.valid) {
+        res.status(400).json({ error: policyCheck.error });
         return;
       }
 
@@ -142,31 +162,57 @@ export function createProfileRouter(db: DbClient, options?: { disableRateLimit?:
       }
 
       const newHash = await hashPassword(newPassword);
-      const nowIso = new Date().toISOString();
+      const now = new Date();
+      const nowIso = now.toISOString();
       const ipAddress = getClientIp(req);
+      const userAgent = String(req.headers['user-agent'] || 'unknown').slice(0, 200);
+      const rotatedRawToken = generateOpaqueToken(32);
+      const rotatedSessionId = hashSessionToken(rotatedRawToken);
+      const rotatedPublicId = crypto.randomUUID();
+      const rotatedExpiresAt = new Date(now.getTime() + SESSION_TTL_MS);
       let revokedOthersCount = 0;
 
       await db.transaction(
         async (tx) => {
           await tx.execute('UPDATE users SET password_hash = $1 WHERE id = $2', [newHash, user.id]);
-          const revokeRes = await tx.execute(
+          const revokeOthers = await tx.execute(
             `UPDATE sessions
              SET revoked_at = $1
              WHERE user_id = $2 AND id != $3 AND revoked_at IS NULL`,
             [nowIso, user.id, req.sessionId ?? '']
           );
-          revokedOthersCount = revokeRes.changes;
+          revokedOthersCount = revokeOthers.changes;
+
+          // Rotate current session token as well to defend against session fixation
+          if (req.sessionId) {
+            await tx.execute('UPDATE sessions SET revoked_at = $1 WHERE id = $2', [nowIso, req.sessionId]);
+          }
+          await tx.execute(
+            `INSERT INTO sessions (id, public_id, user_id, ip_address, user_agent, created_at, expires_at, revoked_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, NULL)`,
+            [
+              rotatedSessionId,
+              rotatedPublicId,
+              user.id,
+              ipAddress,
+              userAgent,
+              nowIso,
+              rotatedExpiresAt.toISOString(),
+            ]
+          );
+
           await appendAuditLog(tx, {
             actorId: user.id,
             actorEmail: user.email,
             action: 'password_change',
-            details: { revokedOtherSessions: revokedOthersCount },
+            details: { revokedOtherSessions: revokedOthersCount, rotatedCurrentSession: true },
             ipAddress,
           });
         },
         { exclusiveAudit: true }
       );
 
+      setSessionCookie(req, res, rotatedRawToken, rotatedExpiresAt);
       res.status(200).json({
         ok: true,
         revokedOtherSessions: revokedOthersCount,

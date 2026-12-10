@@ -6,8 +6,9 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import helmet from 'helmet';
 import multer from 'multer';
 import type { DbClient } from './db/types.js';
+import { createCsrfProtection } from './middleware/csrf.js';
 import { createAuditRouter } from './routes/audit.js';
-import { createAuthRouter } from './routes/auth.js';
+import { createAuthRouter, type AuthRouterOptions } from './routes/auth.js';
 import { createDashboardRouter } from './routes/dashboard.js';
 import { createDocumentsRouter } from './routes/documents.js';
 import { createProfileRouter } from './routes/profile.js';
@@ -17,6 +18,7 @@ import { hashPassword } from './services/security.js';
 export interface CreateAppOptions {
   staticDir?: string;
   disableRateLimit?: boolean;
+  onPasswordResetToken?: AuthRouterOptions['onPasswordResetToken'];
 }
 
 export function createApp(db: DbClient, options: CreateAppOptions = {}): express.Express {
@@ -66,6 +68,7 @@ export function createApp(db: DbClient, options: CreateAppOptions = {}): express
 
   app.use(express.json({ limit: '1mb' }));
   app.use(cookieParser());
+  app.use(createCsrfProtection(allowedOrigins));
 
   app.get('/api/health', async (_req, res) => {
     try {
@@ -76,7 +79,13 @@ export function createApp(db: DbClient, options: CreateAppOptions = {}): express
     }
   });
 
-  app.use('/api/auth', createAuthRouter(db, { disableRateLimit: options.disableRateLimit }));
+  app.use(
+    '/api/auth',
+    createAuthRouter(db, {
+      disableRateLimit: options.disableRateLimit,
+      onPasswordResetToken: options.onPasswordResetToken,
+    })
+  );
   app.use('/api/dashboard', createDashboardRouter(db));
   app.use('/api/profile', createProfileRouter(db, { disableRateLimit: options.disableRateLimit }));
   app.use('/api/documents', createDocumentsRouter(db));

@@ -148,7 +148,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   me: () => request<{ user: User }>('/api/auth/me'),
 
-  register: (payload: { name: string; email: string; password: string }) =>
+  register: (payload: { name: string; email: string; password: string; confirmPassword?: string }) =>
     request<{ user: User }>('/api/auth/register', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -178,7 +178,11 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  changePassword: (payload: { currentPassword: string; newPassword: string }) =>
+  changePassword: (payload: {
+    currentPassword: string;
+    newPassword: string;
+    confirmPassword?: string;
+  }) =>
     request<{ ok: boolean; revokedOtherSessions: number }>('/api/profile/password', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

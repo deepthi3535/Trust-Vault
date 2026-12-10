@@ -15,6 +15,8 @@ export type AuditAction =
   | 'delete'
   | 'profile_update'
   | 'password_change'
+  | 'password_reset_requested'
+  | 'password_reset'
   | 'session_revoke'
   | 'access_denied';
 

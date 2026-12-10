@@ -1040,6 +1040,40 @@ tr:last-child td {
   transition: width 0.2s ease;
 }
 
+.obs-pw-rules {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(16, 19, 30, 0.85);
+  border: 1px solid var(--border);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 10px;
+}
+
+.obs-pw-rule {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.73rem;
+  font-weight: 500;
+}
+
+.obs-pw-rule.met {
+  color: var(--success);
+}
+
+.obs-pw-rule.unmet {
+  color: var(--danger);
+}
+
+@media (max-width: 560px) {
+  .obs-pw-rules {
+    grid-template-columns: 1fr;
+  }
+}
+
 .obs-skeleton {
   height: 16px;
   border-radius: 8px;

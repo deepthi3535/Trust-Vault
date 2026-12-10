@@ -3,25 +3,12 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Eye, EyeOff, Lock } from 'lucide-react';
 import { api, ApiError, type User } from './api';
 import { ObsidianVisual } from './components/ObsidianVisual';
+import { PasswordPolicyChecklist } from './components/PasswordPolicyChecklist';
+import { evaluatePassword } from './utils/passwordPolicy';
 
 interface AuthPageProps {
   initialMode?: 'login' | 'register';
   onAuthenticated: (user: User) => void;
-}
-
-function getPasswordStrength(password: string): { label: string; color: string; pct: number } {
-  if (!password) return { label: '', color: 'transparent', pct: 0 };
-  let score = 0;
-  if (password.length >= 8) score += 1;
-  if (password.length >= 12) score += 1;
-  if (/[A-Z]/.test(password) && /[a-z]/.test(password)) score += 1;
-  if (/\d/.test(password)) score += 1;
-  if (/[^A-Za-z0-9]/.test(password)) score += 1;
-
-  if (score <= 1) return { label: 'Weak', color: '#EF4444', pct: 25 };
-  if (score <= 2) return { label: 'Fair', color: '#F59E0B', pct: 50 };
-  if (score <= 3) return { label: 'Good', color: '#38BDF8', pct: 75 };
-  return { label: 'Strong', color: '#22C55E', pct: 100 };
 }
 
 export function AuthPage({ initialMode = 'login', onAuthenticated }: AuthPageProps) {
@@ -35,19 +22,27 @@ export function AuthPage({ initialMode = 'login', onAuthenticated }: AuthPagePro
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const strength = getPasswordStrength(password);
+  const evaluation = evaluatePassword(password, { email, name });
+  const passwordsMismatch =
+    mode === 'register' && confirmPassword.length > 0 && password !== confirmPassword;
+  const canSubmitRegister =
+    mode === 'register' &&
+    name.trim().length > 0 &&
+    email.trim().length > 0 &&
+    evaluation.allValid &&
+    password === confirmPassword;
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
 
     if (mode === 'register') {
-      if (password !== confirmPassword) {
-        setError('Passwords do not match');
+      if (!evaluation.allValid) {
+        setError('Please satisfy all password security requirements.');
         return;
       }
-      if (password.length < 8) {
-        setError('Password must be at least 8 characters');
+      if (password !== confirmPassword) {
+        setError('Passwords do not match.');
         return;
       }
     }
@@ -57,7 +52,9 @@ export function AuthPage({ initialMode = 'login', onAuthenticated }: AuthPagePro
       const res =
         mode === 'login'
           ? await api.login({ email, password })
-          : await api.register({ name, email, password });
+          : await api.register({ name, email, password, confirmPassword });
+      setPassword('');
+      setConfirmPassword('');
       onAuthenticated(res.user);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Authentication failed');
@@ -139,10 +136,13 @@ export function AuthPage({ initialMode = 'login', onAuthenticated }: AuthPagePro
                     type={showPassword ? 'text' : 'password'}
                     required
                     minLength={8}
+                    maxLength={128}
                     autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Minimum 8 characters"
+                    placeholder={
+                      mode === 'login' ? 'Enter your password' : 'Strong password (8–128 chars)'
+                    }
                   />
                   <button
                     type="button"
@@ -154,18 +154,8 @@ export function AuthPage({ initialMode = 'login', onAuthenticated }: AuthPagePro
                   </button>
                 </div>
 
-                {mode === 'register' && password.length > 0 && (
-                  <div>
-                    <div className="obs-strength-bar">
-                      <div
-                        className="obs-strength-fill"
-                        style={{ width: `${strength.pct}%`, background: strength.color }}
-                      />
-                    </div>
-                    <div style={{ fontSize: '0.73rem', fontWeight: 600, color: strength.color, marginTop: 4 }}>
-                      Strength: {strength.label}
-                    </div>
-                  </div>
+                {mode === 'register' && (
+                  <PasswordPolicyChecklist password={password} evaluation={evaluation} />
                 )}
               </div>
 
@@ -179,6 +169,7 @@ export function AuthPage({ initialMode = 'login', onAuthenticated }: AuthPagePro
                       type={showConfirm ? 'text' : 'password'}
                       required
                       minLength={8}
+                      maxLength={128}
                       autoComplete="new-password"
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
@@ -193,13 +184,18 @@ export function AuthPage({ initialMode = 'login', onAuthenticated }: AuthPagePro
                       {showConfirm ? <EyeOff size={16} /> : <Eye size={16} />}
                     </button>
                   </div>
+                  {passwordsMismatch && (
+                    <div style={{ fontSize: '0.75rem', color: 'var(--danger)', fontWeight: 600 }}>
+                      Passwords do not match
+                    </div>
+                  )}
                 </div>
               )}
 
               <button
                 className="obs-btn obs-btn-primary"
                 type="submit"
-                disabled={busy}
+                disabled={busy || (mode === 'register' && !canSubmitRegister)}
                 style={{ marginTop: 8, padding: '12px 16px' }}
               >
                 <Lock size={15} />
@@ -238,6 +234,7 @@ export function AuthPage({ initialMode = 'login', onAuthenticated }: AuthPagePro
                 }}
                 onClick={() => {
                   setError(null);
+                  setPassword('');
                   setConfirmPassword('');
                   setMode(mode === 'login' ? 'register' : 'login');
                 }}

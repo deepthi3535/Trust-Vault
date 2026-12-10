@@ -42,17 +42,17 @@ describe('TrustVault Security & Hackathon Evaluator Suite (Tests 1-14)', () => {
     const { agent: userA } = await registerAgent(app, {
       name: 'User A',
       email: 'usera@example.com',
-      password: 'Password123!',
+      password: 'Vault$ecure91!',
     });
     const { agent: userB } = await registerAgent(app, {
       name: 'User B',
       email: 'userb@example.com',
-      password: 'Password123!',
+      password: 'Vault$ecure91!',
     });
     const { agent: userC } = await registerAgent(app, {
       name: 'User C',
       email: 'userc@example.com',
-      password: 'Password123!',
+      password: 'Vault$ecure91!',
     });
 
     const uploadRes = await userA
@@ -79,17 +79,17 @@ describe('TrustVault Security & Hackathon Evaluator Suite (Tests 1-14)', () => {
     const { agent: userA } = await registerAgent(app, {
       name: 'User A',
       email: 'usera@example.com',
-      password: 'Password123!',
+      password: 'Vault$ecure91!',
     });
     const { agent: userB } = await registerAgent(app, {
       name: 'User B',
       email: 'userb@example.com',
-      password: 'Password123!',
+      password: 'Vault$ecure91!',
     });
     const { agent: userC } = await registerAgent(app, {
       name: 'User C',
       email: 'userc@example.com',
-      password: 'Password123!',
+      password: 'Vault$ecure91!',
     });
 
     const uploadRes = await userA
@@ -128,12 +128,12 @@ describe('TrustVault Security & Hackathon Evaluator Suite (Tests 1-14)', () => {
     const { agent: userA } = await registerAgent(app, {
       name: 'User A',
       email: 'usera@example.com',
-      password: 'Password123!',
+      password: 'Vault$ecure91!',
     });
     const { agent: userB, res: userBReg } = await registerAgent(app, {
       name: 'User B',
       email: 'userb@example.com',
-      password: 'Password123!',
+      password: 'Vault$ecure91!',
     });
     const userBId = userBReg.body.user.id;
 
@@ -185,17 +185,17 @@ describe('TrustVault Security & Hackathon Evaluator Suite (Tests 1-14)', () => {
     const { agent: userA } = await registerAgent(app, {
       name: 'User A',
       email: 'usera@example.com',
-      password: 'Password123!',
+      password: 'Vault$ecure91!',
     });
     const { agent: userB, res: userBReg } = await registerAgent(app, {
       name: 'User B',
       email: 'userb@example.com',
-      password: 'Password123!',
+      password: 'Vault$ecure91!',
     });
     await registerAgent(app, {
       name: 'User C',
       email: 'userc@example.com',
-      password: 'Password123!',
+      password: 'Vault$ecure91!',
     });
 
     const uploadRes = await userA
@@ -224,14 +224,14 @@ describe('TrustVault Security & Hackathon Evaluator Suite (Tests 1-14)', () => {
     expect((await userB.delete(`/api/documents/${docId}`)).status).toBe(403);
 
     // Seeded admin can audit & delete
-    const adminHash = await hashPassword('AdminPass123!');
+    const adminHash = await hashPassword('Admin$ecure99!');
     await db.execute(
       `INSERT INTO users (id, email, name, password_hash, role, status, created_at)
        VALUES ($1, $2, $3, $4, 'admin', 'active', $5)`,
       [crypto.randomUUID(), 'admin@example.com', 'Admin', adminHash, new Date().toISOString()]
     );
     const admin = request.agent(app);
-    await admin.post('/api/auth/login').send({ email: 'admin@example.com', password: 'AdminPass123!' });
+    await admin.post('/api/auth/login').send({ email: 'admin@example.com', password: 'Admin$ecure99!' });
     expect((await admin.get(`/api/documents/${docId}/audit`)).status).toBe(200);
     expect((await admin.delete(`/api/documents/${docId}`)).status).toBe(200);
   });
@@ -243,19 +243,19 @@ describe('TrustVault Security & Hackathon Evaluator Suite (Tests 1-14)', () => {
     const { agent: userA } = await registerAgent(app, {
       name: 'User A',
       email: 'usera@example.com',
-      password: 'Password123!',
+      password: 'Vault$ecure91!',
     });
     const { agent: userB, res: userBReg } = await registerAgent(app, {
       name: 'User B',
       email: 'userb@example.com',
-      password: 'Password123!',
+      password: 'Vault$ecure91!',
     });
     const userBId = userBReg.body.user.id;
 
     // Failed login writes login_failed
     expect((await request(app).post('/api/auth/login').send({ email: 'usera@example.com', password: 'WrongPassword!' })).status).toBe(401);
     // Valid login writes login
-    expect((await userA.post('/api/auth/login').send({ email: 'usera@example.com', password: 'Password123!' })).status).toBe(200);
+    expect((await userA.post('/api/auth/login').send({ email: 'usera@example.com', password: 'Vault$ecure91!' })).status).toBe(200);
 
     const uploadRes = await userA
       .post('/api/documents')
@@ -319,9 +319,9 @@ describe('TrustVault Security & Hackathon Evaluator Suite (Tests 1-14)', () => {
     const db2 = new SqliteDbClient(':memory:');
     await runMigrations(db2);
     const app2 = createApp(db2, { disableRateLimit: true });
-    await registerAgent(app2, { name: 'One', email: 'one@test.com', password: 'Password123!' });
-    await registerAgent(app2, { name: 'Two', email: 'two@test.com', password: 'Password123!' });
-    await registerAgent(app2, { name: 'Three', email: 'three@test.com', password: 'Password123!' });
+    await registerAgent(app2, { name: 'One', email: 'one@test.com', password: 'Vault$ecure91!' });
+    await registerAgent(app2, { name: 'Two', email: 'two@test.com', password: 'Vault$ecure91!' });
+    await registerAgent(app2, { name: 'Three', email: 'three@test.com', password: 'Vault$ecure91!' });
     await db2.execute('DROP TRIGGER audit_logs_no_delete');
     await db2.execute('DELETE FROM audit_logs WHERE seq = 2');
     const deletedVerify = await verifyAuditChain(db2);
@@ -334,7 +334,7 @@ describe('TrustVault Security & Hackathon Evaluator Suite (Tests 1-14)', () => {
     const { agent: userA } = await registerAgent(app, {
       name: 'User A',
       email: 'usera@example.com',
-      password: 'Password123!',
+      password: 'Vault$ecure91!',
     });
 
     const uploadRes = await userA
@@ -374,7 +374,7 @@ describe('TrustVault Security & Hackathon Evaluator Suite (Tests 1-14)', () => {
     const { agent: userA, res: regA } = await registerAgent(app, {
       name: 'User A',
       email: 'usera@example.com',
-      password: 'Password123!',
+      password: 'Vault$ecure91!',
       extra: { role: 'admin' },
     });
     expect(regA.body.user.role).toBe('user');
@@ -391,7 +391,7 @@ describe('TrustVault Security & Hackathon Evaluator Suite (Tests 1-14)', () => {
 
     // Second session for User A + User B attempting to revoke User A's session
     const secondSession = request.agent(app);
-    await secondSession.post('/api/auth/login').send({ email: 'usera@example.com', password: 'Password123!' });
+    await secondSession.post('/api/auth/login').send({ email: 'usera@example.com', password: 'Vault$ecure91!' });
     const sessionsRes = await userA.get('/api/profile/sessions');
     expect(sessionsRes.status).toBe(200);
     expect(sessionsRes.body.sessions.length).toBe(2);
@@ -399,21 +399,21 @@ describe('TrustVault Security & Hackathon Evaluator Suite (Tests 1-14)', () => {
     const { agent: userB } = await registerAgent(app, {
       name: 'User B',
       email: 'userb@example.com',
-      password: 'Password123!',
+      password: 'Vault$ecure91!',
     });
     const sessionPublicId = sessionsRes.body.sessions[0].id;
     expect((await userB.delete(`/api/profile/sessions/${sessionPublicId}`)).status).toBe(404);
 
     // Wrong current password rejected
     expect(
-      (await userA.post('/api/profile/password').send({ currentPassword: 'Wrong123!', newPassword: 'NewPassword123!' }))
+      (await userA.post('/api/profile/password').send({ currentPassword: 'Wrong123!', newPassword: 'Vault$ecure92!' }))
         .status
     ).toBe(401);
 
     // Valid password change revokes secondSession immediately
     const pwRes = await userA
       .post('/api/profile/password')
-      .send({ currentPassword: 'Password123!', newPassword: 'NewPassword123!' });
+      .send({ currentPassword: 'Vault$ecure91!', newPassword: 'Vault$ecure92!' });
     expect(pwRes.status).toBe(200);
     expect(pwRes.body.revokedOtherSessions).toBe(1);
     expect((await secondSession.get('/api/auth/me')).status).toBe(401);
@@ -438,7 +438,7 @@ describe('TrustVault Security & Hackathon Evaluator Suite (Tests 1-14)', () => {
       const { agent: alice1 } = await registerAgent(app1, {
         name: 'Alice',
         email: 'alice@persist.com',
-        password: 'Password123!',
+        password: 'Vault$ecure91!',
       });
       const uploadRes = await alice1
         .post('/api/documents')
@@ -458,7 +458,7 @@ describe('TrustVault Security & Hackathon Evaluator Suite (Tests 1-14)', () => {
 
       const alice2 = request.agent(app2);
       expect(
-        (await alice2.post('/api/auth/login').send({ email: 'alice@persist.com', password: 'Password123!' })).status
+        (await alice2.post('/api/auth/login').send({ email: 'alice@persist.com', password: 'Vault$ecure91!' })).status
       ).toBe(200);
 
       const dlRes = await alice2.get(`/api/documents/${docId}/download`);
@@ -474,7 +474,7 @@ describe('TrustVault Security & Hackathon Evaluator Suite (Tests 1-14)', () => {
     const { agent: userA } = await registerAgent(app, {
       name: 'User A',
       email: 'usera@example.com',
-      password: 'Password123!',
+      password: 'Vault$ecure91!',
     });
 
     // Rejects blocked executable extension
