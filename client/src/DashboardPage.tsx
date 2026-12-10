@@ -55,13 +55,18 @@ export function DashboardPage({ user, onNavigate }: DashboardPageProps) {
 
   return (
     <div>
-      <div className="page-header">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+      <div className="hero-banner-card">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
           <span className="avatar avatar-lg">{getInitials(user.name)}</span>
           <div>
-            <h1 className="page-title">Welcome back, {user.name}</h1>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <h1 className="page-title" style={{ fontSize: '1.45rem' }}>
+                Welcome back, {user.name}
+              </h1>
+              <span className="badge badge-info">{user.role}</span>
+            </div>
             <p className="page-subtitle">
-              Real-time overview of your protected documents, active shares, and audit integrity.
+              {user.email} · Server-enforced document permissions & real-time audit monitoring.
             </p>
           </div>
         </div>
@@ -107,7 +112,7 @@ export function DashboardPage({ user, onNavigate }: DashboardPageProps) {
                 </strong>
                 <div style={{ fontSize: '0.82rem', opacity: 0.9 }}>
                   {data.auditStatus.valid
-                    ? `${data.auditStatus.totalEntries} immutable audit entries · Server-side Zero-Trust active`
+                    ? `${data.auditStatus.totalEntries} immutable audit entries · Zero-Trust enforcement active`
                     : data.auditStatus.reason}
                 </div>
               </div>
@@ -123,6 +128,7 @@ export function DashboardPage({ user, onNavigate }: DashboardPageProps) {
               <div>
                 <div className="stat-label">Total Accessible</div>
                 <div className="stat-value">{data.stats.totalDocuments}</div>
+                <div className="stat-caption">Owned & shared files</div>
               </div>
               <span className="stat-icon" style={{ background: '#eef2ff', color: '#4f46e5' }}>
                 <FileText size={20} />
@@ -133,6 +139,7 @@ export function DashboardPage({ user, onNavigate }: DashboardPageProps) {
               <div>
                 <div className="stat-label">Owned by Me</div>
                 <div className="stat-value">{data.stats.ownedDocuments}</div>
+                <div className="stat-caption">Private vault storage</div>
               </div>
               <span className="stat-icon" style={{ background: '#e0f2fe', color: '#0284c7' }}>
                 <FolderLock size={20} />
@@ -143,6 +150,7 @@ export function DashboardPage({ user, onNavigate }: DashboardPageProps) {
               <div>
                 <div className="stat-label">Shared with Me</div>
                 <div className="stat-value">{data.stats.sharedWithMeDocuments}</div>
+                <div className="stat-caption">Active peer grants</div>
               </div>
               <span className="stat-icon" style={{ background: '#dcfce7', color: '#059669' }}>
                 <Share2 size={20} />
@@ -153,6 +161,7 @@ export function DashboardPage({ user, onNavigate }: DashboardPageProps) {
               <div>
                 <div className="stat-label">Active Shares</div>
                 <div className="stat-value">{data.stats.activeSharesGranted}</div>
+                <div className="stat-caption">Revocable any time</div>
               </div>
               <span className="stat-icon" style={{ background: '#f3e8ff', color: '#7c3aed' }}>
                 <Users size={20} />
@@ -165,13 +174,23 @@ export function DashboardPage({ user, onNavigate }: DashboardPageProps) {
               <div className="section-header">
                 <h2>Recent Documents</h2>
                 <button type="button" className="btn btn-sm" onClick={() => onNavigate('documents')}>
-                  View all
+                  Manage all
                 </button>
               </div>
 
               {data.recentDocuments.length === 0 ? (
-                <div className="muted">
-                  No documents yet. Upload your first confidential file from My Documents.
+                <div style={{ padding: '18px 0', textAlign: 'center' }}>
+                  <div className="muted" style={{ marginBottom: 12 }}>
+                    No documents in your vault yet.
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    onClick={() => onNavigate('documents')}
+                  >
+                    <Upload size={14} />
+                    Upload First Document
+                  </button>
                 </div>
               ) : (
                 <div className="table-wrap">

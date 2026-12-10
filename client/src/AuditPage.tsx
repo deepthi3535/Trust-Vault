@@ -1,5 +1,14 @@
 import { useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react';
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  RefreshCw,
+  Search,
+  ShieldAlert,
+  ShieldCheck,
+} from 'lucide-react';
 import { api, ApiError, type AuditEntry, type AuditVerification } from './api';
 
 interface AuditPageProps {
@@ -10,7 +19,7 @@ interface AuditPageProps {
 const ACTION_BADGE_MAP: Record<string, string> = {
   upload: 'badge-info',
   share: 'badge-download',
-  permission_change: 'badge-info',
+  permission_change: 'badge-sky',
   revoke: 'badge-view',
   view: 'badge-private',
   download: 'badge-info',
@@ -25,6 +34,20 @@ const ACTION_BADGE_MAP: Record<string, string> = {
   session_revoke: 'badge-view',
 };
 
+function formatAuditDetails(raw: string): string {
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const keys = Object.keys(parsed);
+    if (keys.length === 0) return '—';
+    return keys
+      .slice(0, 3)
+      .map((k) => `${k}: ${String(parsed[k])}`)
+      .join(' · ');
+  } catch {
+    return '—';
+  }
+}
+
 export function AuditPage({ initialDocumentId, onClearDocumentFilter }: AuditPageProps) {
   const [entries, setEntries] = useState<AuditEntry[]>([]);
   const [verification, setVerification] = useState<AuditVerification | null>(null);
@@ -36,6 +59,7 @@ export function AuditPage({ initialDocumentId, onClearDocumentFilter }: AuditPag
   const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
   const [verifying, setVerifying] = useState(false);
+  const [copiedHead, setCopiedHead] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -81,6 +105,12 @@ export function AuditPage({ initialDocumentId, onClearDocumentFilter }: AuditPag
     }
   }
 
+  async function copyHeadHash(hash: string) {
+    await navigator.clipboard.writeText(hash);
+    setCopiedHead(true);
+    setTimeout(() => setCopiedHead(false), 1800);
+  }
+
   useEffect(() => {
     void loadAudit(1);
   }, [actionFilter, docFilter, search]);
@@ -117,16 +147,26 @@ export function AuditPage({ initialDocumentId, onClearDocumentFilter }: AuditPag
                     : 'Audit Chain Verified — Integrity Intact'
                   : `COMPROMISED AUDIT CHAIN DETECTED AT #${verification.brokenAtSeq}`}
               </strong>
-              <div style={{ fontSize: '0.8rem', opacity: 0.9 }}>
+              <div style={{ fontSize: '0.82rem', opacity: 0.9 }}>
                 {verification.valid
                   ? `${verification.totalEntries} contiguous entries · Head SHA-256: ${verification.headHash.slice(0, 18)}...`
                   : verification.reason}
               </div>
             </div>
           </div>
-          <span className={`badge ${verification.valid ? 'badge-download' : 'badge-danger'}`}>
-            {verification.valid ? 'VERIFIED' : 'COMPROMISED'}
-          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => void copyHeadHash(verification.headHash)}
+            >
+              {copiedHead ? <Check size={13} /> : <Copy size={13} />}
+              {copiedHead ? 'Copied Hash' : 'Copy Head Hash'}
+            </button>
+            <span className={`badge ${verification.valid ? 'badge-download' : 'badge-danger'}`}>
+              {verification.valid ? 'VERIFIED' : 'COMPROMISED'}
+            </span>
+          </div>
         </div>
       )}
 
@@ -147,7 +187,7 @@ export function AuditPage({ initialDocumentId, onClearDocumentFilter }: AuditPag
           <div className="stat-card stat-card-emerald">
             <div>
               <div className="stat-label">Latest Visible Activity</div>
-              <div style={{ marginTop: 8, fontWeight: 700, fontSize: '0.95rem' }}>
+              <div style={{ marginTop: 8, fontWeight: 700, fontSize: '0.96rem' }}>
                 {entries[0] ? `${entries[0].action} (#${entries[0].seq})` : 'None'}
               </div>
             </div>
@@ -158,20 +198,22 @@ export function AuditPage({ initialDocumentId, onClearDocumentFilter }: AuditPag
       <div className="card">
         <div className="section-header">
           <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', flex: 1 }}>
-            <input
-              aria-label="Search audit trail"
-              className="input"
-              style={{ maxWidth: 280 }}
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search actor, document, target..."
-            />
+            <div className="input-with-icon" style={{ maxWidth: 290, flex: 1, minWidth: 200 }}>
+              <Search size={15} className="input-leading-icon" />
+              <input
+                aria-label="Search audit trail"
+                className="input"
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search actor, document, target..."
+              />
+            </div>
 
             <select
               aria-label="Filter by audit action"
               className="select"
-              style={{ maxWidth: 190 }}
+              style={{ maxWidth: 200 }}
               value={actionFilter}
               onChange={(e) => setActionFilter(e.target.value)}
             >
@@ -216,11 +258,11 @@ export function AuditPage({ initialDocumentId, onClearDocumentFilter }: AuditPag
         {loading ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {[1, 2, 3, 4].map((i) => (
-              <div key={i} className="skeleton" style={{ height: 38 }} />
+              <div key={i} className="skeleton" style={{ height: 40 }} />
             ))}
           </div>
         ) : entries.length === 0 ? (
-          <div className="muted" style={{ padding: '18px 0', textAlign: 'center' }}>
+          <div className="muted" style={{ padding: '24px 0', textAlign: 'center' }}>
             No matching audit entries found.
           </div>
         ) : (
@@ -234,7 +276,7 @@ export function AuditPage({ initialDocumentId, onClearDocumentFilter }: AuditPag
                     <th>Actor</th>
                     <th>Action</th>
                     <th>Document</th>
-                    <th>Target</th>
+                    <th>Target / Details</th>
                     <th>Entry Hash</th>
                   </tr>
                 </thead>
@@ -254,14 +296,21 @@ export function AuditPage({ initialDocumentId, onClearDocumentFilter }: AuditPag
                       <td>
                         {entry.document_title ? (
                           <div>
-                            <div>{entry.document_title}</div>
+                            <div style={{ fontWeight: 500 }}>{entry.document_title}</div>
                             <div className="mono muted">{entry.document_id?.slice(0, 8)}...</div>
                           </div>
                         ) : (
                           <span className="muted">—</span>
                         )}
                       </td>
-                      <td>{entry.target_user_email || <span className="muted">—</span>}</td>
+                      <td>
+                        {entry.target_user_email && (
+                          <div style={{ fontWeight: 500, fontSize: '0.82rem' }}>{entry.target_user_email}</div>
+                        )}
+                        <div className="muted" style={{ fontSize: '0.76rem' }}>
+                          {formatAuditDetails(entry.details)}
+                        </div>
+                      </td>
                       <td className="mono muted" title={`prev: ${entry.prev_hash}\nentry: ${entry.entry_hash}`}>
                         {entry.entry_hash.slice(0, 12)}...
                       </td>

@@ -26,6 +26,33 @@ function getInitials(name: string): string {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
+function summarizeUserAgent(ua: string): string {
+  if (!ua || ua === 'unknown') return 'Unknown client';
+  const browser = ua.includes('Edg/')
+    ? 'Edge'
+    : ua.includes('Chrome/')
+      ? 'Chrome'
+      : ua.includes('Firefox/')
+        ? 'Firefox'
+        : ua.includes('Safari/')
+          ? 'Safari'
+          : ua.includes('curl')
+            ? 'cURL / CLI'
+            : 'Browser';
+  const os = ua.includes('Windows')
+    ? 'Windows'
+    : ua.includes('Mac OS')
+      ? 'macOS'
+      : ua.includes('Android')
+        ? 'Android'
+        : ua.includes('iPhone') || ua.includes('iPad')
+          ? 'iOS'
+          : ua.includes('Linux')
+            ? 'Linux'
+            : 'Device';
+  return `${browser} on ${os}`;
+}
+
 export function ProfileSettingsPage({
   mode,
   user,
@@ -169,25 +196,27 @@ export function ProfileSettingsPage({
         </div>
       ) : mode === 'profile' ? (
         <>
-          <div className="card" style={{ display: 'flex', alignItems: 'center', gap: 18, flexWrap: 'wrap' }}>
-            <span className="avatar avatar-lg">{getInitials(profile.user.name)}</span>
-            <div style={{ flex: 1, minWidth: 220 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                <h2 style={{ margin: 0, fontSize: '1.15rem' }}>{profile.user.name}</h2>
-                <span className="badge badge-info">{profile.user.role}</span>
-                <span className="badge badge-download">{profile.user.status}</span>
-              </div>
-              <div className="muted" style={{ marginTop: 4 }}>
-                {profile.user.email}
-              </div>
-              <div className="muted" style={{ fontSize: '0.78rem', marginTop: 2 }}>
-                Member since {new Date(profile.user.created_at).toLocaleDateString()} · Account ID{' '}
-                <span className="mono">{profile.user.id.slice(0, 8)}...</span>
+          <div className="hero-banner-card" style={{ marginBottom: 20 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 18, flexWrap: 'wrap' }}>
+              <span className="avatar avatar-lg">{getInitials(profile.user.name)}</span>
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  <h2 style={{ margin: 0, fontSize: '1.2rem' }}>{profile.user.name}</h2>
+                  <span className="badge badge-info">{profile.user.role}</span>
+                  <span className="badge badge-download">{profile.user.status}</span>
+                </div>
+                <div className="muted" style={{ marginTop: 4 }}>
+                  {profile.user.email}
+                </div>
+                <div className="muted" style={{ fontSize: '0.78rem', marginTop: 2 }}>
+                  Member since {new Date(profile.user.created_at).toLocaleDateString()} · Account ID{' '}
+                  <span className="mono">{profile.user.id.slice(0, 8)}...</span>
+                </div>
               </div>
             </div>
           </div>
 
-          <div className="stats-grid" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', marginTop: 20 }}>
+          <div className="stats-grid" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
             <div className="stat-card stat-card-indigo">
               <div>
                 <div className="stat-label">Documents Owned</div>
@@ -431,7 +460,7 @@ export function ProfileSettingsPage({
                   <table>
                     <thead>
                       <tr>
-                        <th>Session</th>
+                        <th>Session / Client</th>
                         <th>IP Address</th>
                         <th>Started</th>
                         <th>Expires</th>
@@ -443,11 +472,11 @@ export function ProfileSettingsPage({
                         <tr key={s.id}>
                           <td>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                              <span className="mono">{s.id.slice(0, 8)}...</span>
+                              <span style={{ fontWeight: 600 }}>{summarizeUserAgent(s.user_agent)}</span>
                               {s.is_current && <span className="badge badge-download">Current</span>}
                             </div>
-                            <div className="muted" style={{ fontSize: '0.74rem', maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                              {s.user_agent}
+                            <div className="muted mono" title={s.user_agent} style={{ fontSize: '0.73rem' }}>
+                              ID: {s.id.slice(0, 8)}...
                             </div>
                           </td>
                           <td className="mono">{s.ip_address}</td>
@@ -480,14 +509,26 @@ export function ProfileSettingsPage({
                 <div className="section-header">
                   <h2>Privacy & Zero-Trust Architecture</h2>
                 </div>
-                <ul style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 10, color: 'var(--muted)', fontSize: '0.9rem' }}>
+                <ul
+                  style={{
+                    margin: 0,
+                    paddingLeft: 18,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 10,
+                    color: 'var(--muted)',
+                    fontSize: '0.9rem',
+                  }}
+                >
                   <li>
                     <strong style={{ color: 'var(--text)' }}>Private by Default:</strong> Uploaded files are
-                    stored in database blob storage (<span className="mono">document_blobs</span>) and never exposed at public URLs.
+                    stored in database blob storage (<span className="mono">document_blobs</span>) and never
+                    exposed at public URLs.
                   </li>
                   <li>
-                    <strong style={{ color: 'var(--text)' }}>No Client-Side Trust:</strong> Every view, download,
-                    share, revoke, and delete request re-evaluates your live database permissions on the backend.
+                    <strong style={{ color: 'var(--text)' }}>No Client-Side Trust:</strong> Every view,
+                    download, share, revoke, and delete request re-evaluates your live database permissions on
+                    the backend.
                   </li>
                   <li>
                     <strong style={{ color: 'var(--text)' }}>Zero-Cache Delivery:</strong> Document streams send{' '}

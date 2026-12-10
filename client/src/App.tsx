@@ -201,7 +201,7 @@ export function App() {
               <ShieldCheck size={19} />
             </span>
             <span className="brand-wordmark">
-              Docu<span className="brand-wordmark-accent">Shield</span>
+              Trust<span className="brand-wordmark-accent">Vault</span>
             </span>
           </button>
 
@@ -214,7 +214,10 @@ export function App() {
               Home
             </button>
             <a className="top-nav-item" href="#security" onClick={() => setPublicPage('home')}>
-              Security Guarantees
+              Guarantees
+            </a>
+            <a className="top-nav-item" href="#how-it-works" onClick={() => setPublicPage('home')}>
+              How It Works
             </a>
           </nav>
 
@@ -298,12 +301,12 @@ export function App() {
   }
 
   const navItems: Array<{ id: NavRoute; label: string; icon: JSX.Element }> = [
-    { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard size={16} /> },
-    { id: 'documents', label: 'My Documents', icon: <FileText size={16} /> },
-    { id: 'shared', label: 'Shared with Me', icon: <Share2 size={16} /> },
-    { id: 'audit', label: 'Audit Trail', icon: <History size={16} /> },
-    { id: 'profile', label: 'Profile', icon: <UserIcon size={16} /> },
-    { id: 'settings', label: 'Settings', icon: <Settings size={16} /> },
+    { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard size={15} /> },
+    { id: 'documents', label: 'My Documents', icon: <FileText size={15} /> },
+    { id: 'shared', label: 'Shared with Me', icon: <Share2 size={15} /> },
+    { id: 'audit', label: 'Audit Trail', icon: <History size={15} /> },
+    { id: 'profile', label: 'Profile', icon: <UserIcon size={15} /> },
+    { id: 'settings', label: 'Settings', icon: <Settings size={15} /> },
   ];
 
   return (
@@ -314,7 +317,7 @@ export function App() {
             <ShieldCheck size={19} />
           </span>
           <span className="brand-wordmark">
-            Docu<span className="brand-wordmark-accent">Shield</span>
+            Trust<span className="brand-wordmark-accent">Vault</span>
           </span>
         </button>
 
@@ -336,7 +339,7 @@ export function App() {
         <div className="top-nav-actions">
           <button
             type="button"
-            className="top-nav-item"
+            className="user-chip"
             onClick={() => navigate('profile')}
             title={user.email}
           >

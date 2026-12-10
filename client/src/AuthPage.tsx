@@ -72,7 +72,7 @@ export function AuthPage({ mode, onSwitchMode, onAuthenticated }: AuthPageProps)
             <ShieldCheck size={19} />
           </span>
           <span className="brand-wordmark" style={{ fontSize: '1.35rem' }}>
-            Docu<span className="brand-wordmark-accent">Shield</span>
+            Trust<span className="brand-wordmark-accent">Vault</span>
           </span>
         </div>
 
@@ -80,7 +80,7 @@ export function AuthPage({ mode, onSwitchMode, onAuthenticated }: AuthPageProps)
         <p className="muted" style={{ margin: 0 }}>
           {mode === 'login'
             ? 'Sign in to access your encrypted vault and shared documents.'
-            : 'Join DocuShield to share confidential documents with Zero-Trust control.'}
+            : 'Join TrustVault to share confidential documents with Zero-Trust control.'}
         </p>
       </div>
 
