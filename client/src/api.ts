@@ -115,6 +115,14 @@ export interface SessionInfo {
   is_current: boolean;
 }
 
+export interface AuditStats {
+  totalEvents: number;
+  logins: number;
+  uploads: number;
+  shares: number;
+  revocations: number;
+}
+
 class ApiError extends Error {
   constructor(
     message: string,
@@ -199,17 +207,42 @@ export const api = {
     return request<{ owned: OwnedDocument[]; shared: SharedDocument[] }>(`/api/documents${suffix}`);
   },
 
-  uploadDocument: (file: File, title?: string) => {
-    const form = new FormData();
-    form.append('file', file);
-    if (title && title.trim()) {
-      form.append('title', title.trim());
-    }
-    return request<{ document: OwnedDocument }>('/api/documents', {
-      method: 'POST',
-      body: form,
-    });
-  },
+  uploadDocument: (file: File, title?: string, onProgress?: (pct: number) => void) =>
+    new Promise<{ document: OwnedDocument }>((resolve, reject) => {
+      const form = new FormData();
+      form.append('file', file);
+      if (title && title.trim()) {
+        form.append('title', title.trim());
+      }
+
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', '/api/documents');
+      xhr.withCredentials = true;
+
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable && onProgress) {
+          onProgress(Math.min(99, Math.round((ev.loaded / ev.total) * 100)));
+        }
+      };
+
+      xhr.onload = () => {
+        let data: Record<string, unknown> = {};
+        try {
+          data = JSON.parse(xhr.responseText || '{}');
+        } catch {
+          data = {};
+        }
+        if (xhr.status >= 200 && xhr.status < 300) {
+          onProgress?.(100);
+          resolve(data as { document: OwnedDocument });
+        } else {
+          reject(new ApiError(String(data.error || `Upload failed (${xhr.status})`), xhr.status));
+        }
+      };
+
+      xhr.onerror = () => reject(new ApiError('Network error during upload', 0));
+      xhr.send(form);
+    }),
 
   deleteDocument: (id: string) =>
     request<{ deleted: boolean }>(`/api/documents/${encodeURIComponent(id)}`, {
@@ -271,6 +304,7 @@ export const api = {
       page: number;
       pageSize: number;
       totalPages: number;
+      stats: AuditStats;
     }>(`/api/audit${suffix}`);
   },
 

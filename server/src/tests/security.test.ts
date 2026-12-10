@@ -290,6 +290,13 @@ describe('TrustVault Security & Hackathon Evaluator Suite (Tests 1-14)', () => {
       'revoke',
       'delete',
     ]);
+    expect(auditRes.body.stats).toEqual({
+      totalEvents: 11, // register + login_failed + login + 8 doc lifecycle events
+      logins: 1,
+      uploads: 1,
+      shares: 2,
+      revocations: 1,
+    });
 
     // HTTP mutations refused
     const sampleId = auditRes.body.entries[0].id;

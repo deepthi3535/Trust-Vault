@@ -1,14 +1,18 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
+  Edit3,
+  Info,
   KeyRound,
   Laptop,
   Lock,
   LogOut,
+  Settings,
   ShieldCheck,
   Trash2,
   User as UserIcon,
 } from 'lucide-react';
 import { api, ApiError, type ProfileData, type SessionInfo, type User } from './api';
+import { ProfileSecurity3D } from './components/Security3D';
 
 interface ProfileSettingsPageProps {
   mode: 'profile' | 'settings';
@@ -17,7 +21,7 @@ interface ProfileSettingsPageProps {
   onLogout: () => void;
 }
 
-type SettingsTab = 'account' | 'security' | 'sessions' | 'privacy';
+type SettingsTab = 'general' | 'account' | 'security' | 'password' | 'sessions' | 'privacy';
 
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -59,10 +63,11 @@ export function ProfileSettingsPage({
   onUserUpdated,
   onLogout,
 }: ProfileSettingsPageProps) {
-  const [settingsTab, setSettingsTab] = useState<SettingsTab>('account');
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>('general');
   const [profile, setProfile] = useState<ProfileData | null>(null);
   const [sessions, setSessions] = useState<SessionInfo[]>([]);
   const [loading, setLoading] = useState(true);
+  const [editingProfile, setEditingProfile] = useState(false);
 
   const [fullName, setFullName] = useState(user.name);
   const [savingName, setSavingName] = useState(false);
@@ -102,7 +107,8 @@ export function ProfileSettingsPage({
     try {
       const res = await api.updateProfile({ name: fullName });
       onUserUpdated(res.user);
-      setSuccess('Profile name updated.');
+      setEditingProfile(false);
+      setSuccess('Profile updated successfully.');
       await loadAll();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to update profile');
@@ -128,7 +134,7 @@ export function ProfileSettingsPage({
       setNewPassword('');
       setConfirmNewPassword('');
       setSuccess(
-        `Password updated successfully. ${res.revokedOtherSessions} other active session(s) were revoked.`
+        `Password updated. ${res.revokedOtherSessions} other active session(s) were revoked.`
       );
       await loadAll();
     } catch (err) {
@@ -164,114 +170,158 @@ export function ProfileSettingsPage({
 
   return (
     <div>
-      <div className="page-header">
+      <div className="tv-page-header">
         <div>
-          <h1 className="page-title">{mode === 'profile' ? 'User Profile' : 'Account & Security Settings'}</h1>
-          <p className="page-subtitle">
+          <h1 className="tv-page-title">
+            {mode === 'profile' ? 'User Security Profile' : 'Account & Security Settings'}
+          </h1>
+          <p className="tv-muted" style={{ margin: '4px 0 0' }}>
             {mode === 'profile'
-              ? 'Your identity, document ownership metrics, and recent security activity.'
-              : 'Manage personal details, password credentials, active sessions, and privacy controls.'}
+              ? 'Cryptographic identity, vault ownership metrics, and recent security activity.'
+              : 'Manage general details, password credentials, active sessions, and privacy controls.'}
           </p>
         </div>
-        <button type="button" className="btn btn-danger" onClick={onLogout}>
+        <button type="button" className="tv-btn tv-btn-danger" onClick={onLogout}>
           <LogOut size={15} />
           Sign Out
         </button>
       </div>
 
       {error && (
-        <div className="alert alert-error" role="alert">
+        <div className="tv-alert tv-alert-error" role="alert">
           {error}
         </div>
       )}
       {success && (
-        <div className="alert alert-success" role="status">
+        <div className="tv-alert tv-alert-success" role="status">
           {success}
         </div>
       )}
 
       {loading || !profile ? (
-        <div className="card">
-          <div className="skeleton" style={{ height: 96 }} />
+        <div className="tv-card">
+          <div className="tv-skeleton" style={{ height: 96 }} />
         </div>
       ) : mode === 'profile' ? (
         <>
-          <div className="hero-banner-card" style={{ marginBottom: 20 }}>
+          <div className="tv-hero-banner" style={{ gridTemplateColumns: '1fr auto', marginBottom: 20 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 18, flexWrap: 'wrap' }}>
-              <span className="avatar avatar-lg">{getInitials(profile.user.name)}</span>
+              <ProfileSecurity3D initials={getInitials(profile.user.name)} />
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                  <h2 style={{ margin: 0, fontSize: '1.2rem' }}>{profile.user.name}</h2>
-                  <span className="badge badge-info">{profile.user.role}</span>
-                  <span className="badge badge-download">{profile.user.status}</span>
+                  <h2 style={{ margin: 0, fontSize: '1.25rem' }}>{profile.user.name}</h2>
+                  <span className="tv-badge tv-badge-violet">{profile.user.role}</span>
+                  <span className="tv-badge tv-badge-success">{profile.user.status}</span>
                 </div>
-                <div className="muted" style={{ marginTop: 4 }}>
+                <div className="tv-muted" style={{ marginTop: 4 }}>
                   {profile.user.email}
                 </div>
-                <div className="muted" style={{ fontSize: '0.78rem', marginTop: 2 }}>
-                  Member since {new Date(profile.user.created_at).toLocaleDateString()} · Account ID{' '}
-                  <span className="mono">{profile.user.id.slice(0, 8)}...</span>
+                <div className="tv-muted" style={{ fontSize: '0.78rem', marginTop: 2 }}>
+                  Joined {new Date(profile.user.created_at).toLocaleDateString()} · ID{' '}
+                  <span className="tv-mono">{profile.user.id.slice(0, 8)}...</span>
                 </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              className="tv-btn tv-btn-primary"
+              onClick={() => setEditingProfile((v) => !v)}
+            >
+              <Edit3 size={15} />
+              {editingProfile ? 'Cancel Edit' : 'Edit Profile'}
+            </button>
+          </div>
+
+          <div className="tv-stats-grid" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
+            <div className="tv-stat-card tv-stat-accent-violet">
+              <div>
+                <div className="tv-stat-label">Owned Documents</div>
+                <div className="tv-stat-value">{profile.stats.ownedDocuments}</div>
+              </div>
+            </div>
+            <div className="tv-stat-card tv-stat-accent-cyan">
+              <div>
+                <div className="tv-stat-label">Shared With Me</div>
+                <div className="tv-stat-value">{profile.stats.sharedWithMeDocuments}</div>
+              </div>
+            </div>
+            <div className="tv-stat-card tv-stat-accent-emerald">
+              <div>
+                <div className="tv-stat-label">Shared By Me</div>
+                <div className="tv-stat-value">{profile.stats.sharedByMeDocuments}</div>
               </div>
             </div>
           </div>
 
-          <div className="stats-grid" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
-            <div className="stat-card stat-card-indigo">
-              <div>
-                <div className="stat-label">Documents Owned</div>
-                <div className="stat-value">{profile.stats.ownedDocuments}</div>
+          <div className="tv-two-col">
+            <div className="tv-card">
+              <div className="tv-section-header">
+                <h2>Profile Information</h2>
               </div>
-            </div>
-            <div className="stat-card stat-card-emerald">
-              <div>
-                <div className="stat-label">Shared with Me</div>
-                <div className="stat-value">{profile.stats.sharedWithMeDocuments}</div>
-              </div>
-            </div>
-            <div className="stat-card stat-card-violet">
-              <div>
-                <div className="stat-label">Shared by Me</div>
-                <div className="stat-value">{profile.stats.sharedByMeDocuments}</div>
-              </div>
-            </div>
-          </div>
-
-          <div className="two-col-grid">
-            <div className="card">
-              <div className="section-header">
-                <h2>Update Display Name</h2>
-              </div>
-              <form onSubmit={handleSaveName} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                <div className="field">
-                  <label htmlFor="profile-name">Full name</label>
-                  <input
-                    id="profile-name"
-                    className="input"
-                    type="text"
-                    required
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                  />
+              {editingProfile ? (
+                <form onSubmit={handleSaveName} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                  <div className="tv-field">
+                    <label htmlFor="profile-name">Full Name</label>
+                    <input
+                      id="profile-name"
+                      className="tv-input"
+                      type="text"
+                      required
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                    />
+                  </div>
+                  <div className="tv-field">
+                    <label>Email Address (read-only)</label>
+                    <input className="tv-input" type="email" value={profile.user.email} disabled />
+                  </div>
+                  <button type="submit" className="tv-btn tv-btn-primary" disabled={savingName}>
+                    {savingName ? 'Saving...' : 'Save Profile'}
+                  </button>
+                </form>
+              ) : (
+                <div className="tv-table-wrap">
+                  <table>
+                    <tbody>
+                      <tr>
+                        <th>Full Name</th>
+                        <td>{profile.user.name}</td>
+                      </tr>
+                      <tr>
+                        <th>Email</th>
+                        <td>{profile.user.email}</td>
+                      </tr>
+                      <tr>
+                        <th>Role</th>
+                        <td>
+                          <span className="tv-badge tv-badge-violet">{profile.user.role}</span>
+                        </td>
+                      </tr>
+                      <tr>
+                        <th>Status</th>
+                        <td>
+                          <span className="tv-badge tv-badge-success">{profile.user.status}</span>
+                        </td>
+                      </tr>
+                      <tr>
+                        <th>Created (UTC)</th>
+                        <td className="tv-mono">{profile.user.created_at}</td>
+                      </tr>
+                    </tbody>
+                  </table>
                 </div>
-                <div className="field">
-                  <label>Email address (read-only)</label>
-                  <input className="input" type="email" value={profile.user.email} disabled />
-                </div>
-                <button type="submit" className="btn btn-primary" disabled={savingName}>
-                  {savingName ? 'Saving...' : 'Save profile'}
-                </button>
-              </form>
+              )}
             </div>
 
-            <div className="card">
-              <div className="section-header">
+            <div className="tv-card">
+              <div className="tv-section-header">
                 <h2>Recent Account Activity</h2>
               </div>
               {profile.recentActivity.length === 0 ? (
-                <div className="muted">No recent activity found.</div>
+                <div className="tv-muted">No recent activity found.</div>
               ) : (
-                <div className="table-wrap">
+                <div className="tv-table-wrap">
                   <table>
                     <thead>
                       <tr>
@@ -283,11 +333,11 @@ export function ProfileSettingsPage({
                     <tbody>
                       {profile.recentActivity.map((e) => (
                         <tr key={e.id}>
-                          <td className="mono">#{e.seq}</td>
+                          <td className="tv-mono">#{e.seq}</td>
                           <td>
-                            <span className="badge badge-info">{e.action}</span>
+                            <span className="tv-badge tv-badge-blue">{e.action}</span>
                           </td>
-                          <td className="mono muted">
+                          <td className="tv-mono tv-muted">
                             {new Date(e.created_at).toISOString().replace('T', ' ').slice(0, 19)}
                           </td>
                         </tr>
@@ -300,28 +350,44 @@ export function ProfileSettingsPage({
           </div>
         </>
       ) : (
-        <div className="settings-layout">
-          <div className="card" style={{ padding: 10 }}>
-            <nav className="nav-group" aria-label="Settings sections">
+        <div className="tv-settings-layout">
+          <div className="tv-card" style={{ padding: 10 }}>
+            <nav className="tv-nav-list" aria-label="Settings sections">
               <button
                 type="button"
-                className={`nav-item ${settingsTab === 'account' ? 'active' : ''}`}
-                onClick={() => setSettingsTab('account')}
+                className={`tv-nav-btn ${settingsTab === 'general' ? 'active' : ''}`}
+                onClick={() => setSettingsTab('general')}
               >
-                <UserIcon size={16} />
-                Account
+                <Settings size={16} />
+                General
               </button>
               <button
                 type="button"
-                className={`nav-item ${settingsTab === 'security' ? 'active' : ''}`}
+                className={`tv-nav-btn ${settingsTab === 'account' ? 'active' : ''}`}
+                onClick={() => setSettingsTab('account')}
+              >
+                <Info size={16} />
+                Account Information
+              </button>
+              <button
+                type="button"
+                className={`tv-nav-btn ${settingsTab === 'security' ? 'active' : ''}`}
                 onClick={() => setSettingsTab('security')}
+              >
+                <ShieldCheck size={16} />
+                Security
+              </button>
+              <button
+                type="button"
+                className={`tv-nav-btn ${settingsTab === 'password' ? 'active' : ''}`}
+                onClick={() => setSettingsTab('password')}
               >
                 <KeyRound size={16} />
                 Password
               </button>
               <button
                 type="button"
-                className={`nav-item ${settingsTab === 'sessions' ? 'active' : ''}`}
+                className={`tv-nav-btn ${settingsTab === 'sessions' ? 'active' : ''}`}
                 onClick={() => setSettingsTab('sessions')}
               >
                 <Laptop size={16} />
@@ -329,87 +395,139 @@ export function ProfileSettingsPage({
               </button>
               <button
                 type="button"
-                className={`nav-item ${settingsTab === 'privacy' ? 'active' : ''}`}
+                className={`tv-nav-btn ${settingsTab === 'privacy' ? 'active' : ''}`}
                 onClick={() => setSettingsTab('privacy')}
               >
-                <ShieldCheck size={16} />
-                Privacy & Storage
+                <UserIcon size={16} />
+                Privacy
               </button>
             </nav>
           </div>
 
           <div>
-            {settingsTab === 'account' && (
-              <div className="card">
-                <div className="section-header">
-                  <h2>Account Information & Profile</h2>
+            {settingsTab === 'general' && (
+              <div className="tv-card">
+                <div className="tv-section-header">
+                  <h2>General Profile Settings</h2>
                 </div>
                 <form onSubmit={handleSaveName} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                  <div className="field">
-                    <label htmlFor="settings-name">Full name</label>
+                  <div className="tv-field">
+                    <label htmlFor="settings-name">Full Name</label>
                     <input
                       id="settings-name"
-                      className="input"
+                      className="tv-input"
                       type="text"
                       required
                       value={fullName}
                       onChange={(e) => setFullName(e.target.value)}
                     />
                   </div>
-                  <div className="field">
-                    <label>Email</label>
-                    <input className="input" type="email" value={profile.user.email} disabled />
-                  </div>
-                  <div className="two-col-grid">
-                    <div className="field">
-                      <label>Account Role</label>
-                      <input className="input" type="text" value={profile.user.role} disabled />
-                    </div>
-                    <div className="field">
-                      <label>Status</label>
-                      <input className="input" type="text" value={profile.user.status} disabled />
-                    </div>
-                  </div>
-                  <div className="field">
-                    <label>Created At (UTC)</label>
-                    <input className="input mono" type="text" value={profile.user.created_at} disabled />
+                  <div className="tv-field">
+                    <label>Email Address</label>
+                    <input className="tv-input" type="email" value={profile.user.email} disabled />
                   </div>
                   <div>
-                    <button type="submit" className="btn btn-primary" disabled={savingName}>
-                      {savingName ? 'Saving...' : 'Update Account'}
+                    <button type="submit" className="tv-btn tv-btn-primary" disabled={savingName}>
+                      {savingName ? 'Saving...' : 'Update Display Name'}
                     </button>
                   </div>
                 </form>
               </div>
             )}
 
+            {settingsTab === 'account' && (
+              <div className="tv-card">
+                <div className="tv-section-header">
+                  <h2>Account Information</h2>
+                </div>
+                <div className="tv-table-wrap">
+                  <table>
+                    <tbody>
+                      <tr>
+                        <th>Account ID</th>
+                        <td className="tv-mono">{profile.user.id}</td>
+                      </tr>
+                      <tr>
+                        <th>Email</th>
+                        <td>{profile.user.email}</td>
+                      </tr>
+                      <tr>
+                        <th>Role (Server-Locked)</th>
+                        <td>
+                          <span className="tv-badge tv-badge-violet">{profile.user.role}</span>
+                        </td>
+                      </tr>
+                      <tr>
+                        <th>Status</th>
+                        <td>
+                          <span className="tv-badge tv-badge-success">{profile.user.status}</span>
+                        </td>
+                      </tr>
+                      <tr>
+                        <th>Created At (UTC)</th>
+                        <td className="tv-mono">{profile.user.created_at}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
             {settingsTab === 'security' && (
-              <div className="card">
-                <div className="section-header">
+              <div className="tv-card">
+                <div className="tv-section-header">
+                  <h2>Zero-Trust Security Guarantees</h2>
+                </div>
+                <div className="tv-timeline">
+                  <div className="tv-timeline-item">
+                    <ShieldCheck size={18} color="#16A36A" />
+                    <div>
+                      <strong>Server-Side Session Hashing</strong>
+                      <div className="tv-muted" style={{ fontSize: '0.82rem' }}>
+                        Cookies store 256-bit opaque tokens while the database stores only their SHA-256 digest.
+                      </div>
+                    </div>
+                  </div>
+                  <div className="tv-timeline-item">
+                    <Lock size={18} color="#7138E8" />
+                    <div>
+                      <strong>Role Escalation Locked</strong>
+                      <div className="tv-muted" style={{ fontSize: '0.82rem' }}>
+                        Users cannot elevate their account role through profile updates or registration payloads.
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {settingsTab === 'password' && (
+              <div className="tv-card">
+                <div className="tv-section-header">
                   <div>
-                    <h2>Password Management</h2>
-                    <div className="muted">
-                      Changing your password automatically revokes all other active sessions.
+                    <h2>Change Password</h2>
+                    <div className="tv-muted">
+                      Requires current password verification and revokes all other active sessions.
                     </div>
                   </div>
                 </div>
                 <form onSubmit={handleChangePassword} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                  <div className="field">
-                    <label htmlFor="cur-pw">Current password</label>
+                  <div className="tv-field">
+                    <label htmlFor="cur-pw">Current Password</label>
                     <input
                       id="cur-pw"
-                      className="input"
+                      className="tv-input"
                       type="password"
                       required
                       value={currentPassword}
                       onChange={(e) => setCurrentPassword(e.target.value)}
                     />
                   </div>
-                  <div className="field">
-                    <label htmlFor="new-pw">New password (min 8 chars)</label>
+                  <div className="tv-field">
+                    <label htmlFor="new-pw">New Password (min 8 characters)</label>
                     <input
                       id="new-pw"
-                      className="input"
+                      className="tv-input"
                       type="password"
                       required
                       minLength={8}
@@ -417,11 +535,11 @@ export function ProfileSettingsPage({
                       onChange={(e) => setNewPassword(e.target.value)}
                     />
                   </div>
-                  <div className="field">
-                    <label htmlFor="conf-pw">Confirm new password</label>
+                  <div className="tv-field">
+                    <label htmlFor="conf-pw">Confirm New Password</label>
                     <input
                       id="conf-pw"
-                      className="input"
+                      className="tv-input"
                       type="password"
                       required
                       minLength={8}
@@ -430,7 +548,7 @@ export function ProfileSettingsPage({
                     />
                   </div>
                   <div>
-                    <button type="submit" className="btn btn-primary" disabled={changingPassword}>
+                    <button type="submit" className="tv-btn tv-btn-primary" disabled={changingPassword}>
                       <Lock size={14} />
                       {changingPassword ? 'Updating...' : 'Update Password'}
                     </button>
@@ -440,27 +558,27 @@ export function ProfileSettingsPage({
             )}
 
             {settingsTab === 'sessions' && (
-              <div className="card">
-                <div className="section-header">
+              <div className="tv-card">
+                <div className="tv-section-header">
                   <div>
                     <h2>Active Server-Side Sessions</h2>
-                    <div className="muted">
-                      Sessions are stored hashed (<span className="mono">SHA-256</span>) on the server with{' '}
-                      <span className="mono">HttpOnly</span> cookies.
+                    <div className="tv-muted">
+                      Stored hashed (<span className="tv-mono">SHA-256</span>) on the backend with{' '}
+                      <span className="tv-mono">HttpOnly</span> cookies.
                     </div>
                   </div>
                   {sessions.length > 1 && (
-                    <button type="button" className="btn btn-sm btn-danger" onClick={handleRevokeOthers}>
+                    <button type="button" className="tv-btn tv-btn-sm tv-btn-danger" onClick={handleRevokeOthers}>
                       Revoke All Other Sessions
                     </button>
                   )}
                 </div>
 
-                <div className="table-wrap">
+                <div className="tv-table-wrap">
                   <table>
                     <thead>
                       <tr>
-                        <th>Session / Client</th>
+                        <th>Client / Session</th>
                         <th>IP Address</th>
                         <th>Started</th>
                         <th>Expires</th>
@@ -473,22 +591,22 @@ export function ProfileSettingsPage({
                           <td>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                               <span style={{ fontWeight: 600 }}>{summarizeUserAgent(s.user_agent)}</span>
-                              {s.is_current && <span className="badge badge-download">Current</span>}
+                              {s.is_current && <span className="tv-badge tv-badge-success">Current</span>}
                             </div>
-                            <div className="muted mono" title={s.user_agent} style={{ fontSize: '0.73rem' }}>
+                            <div className="tv-muted tv-mono" title={s.user_agent} style={{ fontSize: '0.73rem' }}>
                               ID: {s.id.slice(0, 8)}...
                             </div>
                           </td>
-                          <td className="mono">{s.ip_address}</td>
-                          <td className="muted">{new Date(s.created_at).toLocaleString()}</td>
-                          <td className="muted">{new Date(s.expires_at).toLocaleDateString()}</td>
+                          <td className="tv-mono">{s.ip_address}</td>
+                          <td className="tv-muted">{new Date(s.created_at).toLocaleString()}</td>
+                          <td className="tv-muted">{new Date(s.expires_at).toLocaleDateString()}</td>
                           <td>
                             {s.is_current ? (
-                              <span className="muted">Active</span>
+                              <span className="tv-muted">Active</span>
                             ) : (
                               <button
                                 type="button"
-                                className="btn btn-sm btn-danger"
+                                className="tv-btn tv-btn-sm tv-btn-danger"
                                 onClick={() => handleRevokeSession(s.id)}
                               >
                                 <Trash2 size={13} />
@@ -505,9 +623,9 @@ export function ProfileSettingsPage({
             )}
 
             {settingsTab === 'privacy' && (
-              <div className="card">
-                <div className="section-header">
-                  <h2>Privacy & Zero-Trust Architecture</h2>
+              <div className="tv-card">
+                <div className="tv-section-header">
+                  <h2>Privacy & Data Protection</h2>
                 </div>
                 <ul
                   style={{
@@ -521,23 +639,18 @@ export function ProfileSettingsPage({
                   }}
                 >
                   <li>
-                    <strong style={{ color: 'var(--text)' }}>Private by Default:</strong> Uploaded files are
-                    stored in database blob storage (<span className="mono">document_blobs</span>) and never
-                    exposed at public URLs.
+                    <strong style={{ color: 'var(--text)' }}>Private by Default:</strong> Uploaded files reside
+                    in database blob storage (<span className="tv-mono">document_blobs</span>) with zero public
+                    static URLs.
                   </li>
                   <li>
-                    <strong style={{ color: 'var(--text)' }}>No Client-Side Trust:</strong> Every view,
-                    download, share, revoke, and delete request re-evaluates your live database permissions on
-                    the backend.
+                    <strong style={{ color: 'var(--text)' }}>Zero-Cache Delivery:</strong> View and download
+                    responses return <span className="tv-mono">Cache-Control: no-store, private</span> so revoked
+                    documents cannot be reloaded from caches.
                   </li>
                   <li>
-                    <strong style={{ color: 'var(--text)' }}>Zero-Cache Delivery:</strong> Document streams send{' '}
-                    <span className="mono">Cache-Control: no-store, private</span> so revoked documents cannot be
-                    reloaded from browser caches.
-                  </li>
-                  <li>
-                    <strong style={{ color: 'var(--text)' }}>Tamper-Evident Audit:</strong> All security actions
-                    are SHA-256 hash-chained and protected by append-only database triggers.
+                    <strong style={{ color: 'var(--text)' }}>Tamper-Evident Audit:</strong> Every action is
+                    SHA-256 hash-chained and protected by database append-only triggers.
                   </li>
                 </ul>
               </div>

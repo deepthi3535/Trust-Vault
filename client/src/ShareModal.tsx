@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Check, Copy, Trash2, UserPlus, X } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { Check, Copy, Download, Eye, Trash2, UserPlus, X } from 'lucide-react';
 import { api, ApiError, type DocumentShare, type OwnedDocument } from './api';
 
 interface ShareModalProps {
@@ -16,6 +17,8 @@ export function ShareModal({ document, onClose, onChanged }: ShareModalProps) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [confirmRevokeShare, setConfirmRevokeShare] = useState<DocumentShare | null>(null);
+  const [revoking, setRevoking] = useState(false);
 
   async function loadShares() {
     setLoading(true);
@@ -35,11 +38,11 @@ export function ShareModal({ document, onClose, onChanged }: ShareModalProps) {
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !revoking) onClose();
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  }, [onClose, revoking]);
 
   async function handleGrant(e: FormEvent) {
     e.preventDefault();
@@ -69,14 +72,19 @@ export function ShareModal({ document, onClose, onChanged }: ShareModalProps) {
     }
   }
 
-  async function handleRevoke(share: DocumentShare) {
+  async function executeRevoke() {
+    if (!confirmRevokeShare) return;
+    setRevoking(true);
     setError(null);
     try {
-      await api.revokeShare(document.id, share.user_id);
+      await api.revokeShare(document.id, confirmRevokeShare.user_id);
+      setConfirmRevokeShare(null);
       await loadShares();
       onChanged();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to revoke access');
+    } finally {
+      setRevoking(false);
     }
   }
 
@@ -88,131 +96,191 @@ export function ShareModal({ document, onClose, onChanged }: ShareModalProps) {
   }
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div
-        className="modal"
+    <div className="tv-modal-backdrop" onClick={() => !revoking && onClose()}>
+      <motion.div
+        className="tv-modal"
         role="dialog"
         aria-modal="true"
         aria-labelledby="share-modal-title"
+        initial={{ opacity: 0, scale: 0.96, y: 12 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.96, y: 12 }}
+        transition={{ duration: 0.2 }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="modal-header">
+        <div className="tv-modal-header">
           <div>
-            <h3 id="share-modal-title" style={{ margin: 0, fontSize: '1rem' }}>
-              Manage Document Access
+            <h3 id="share-modal-title" style={{ margin: 0, fontSize: '1.05rem' }}>
+              Share Document Access
             </h3>
-            <div className="muted">{document.title}</div>
+            <div className="tv-muted" style={{ fontSize: '0.82rem' }}>
+              {document.title} · <span className="tv-mono">{document.original_filename}</span>
+            </div>
           </div>
-          <button type="button" className="btn btn-sm" aria-label="Close modal" onClick={onClose}>
+          <button type="button" className="tv-btn tv-btn-sm" aria-label="Close modal" onClick={onClose}>
             <X size={15} />
           </button>
         </div>
 
-        <div className="modal-body">
+        <div className="tv-modal-body">
           {error && (
-            <div className="alert alert-error" role="alert">
+            <div className="tv-alert tv-alert-error" role="alert">
               {error}
             </div>
           )}
 
-          <form onSubmit={handleGrant} className="form-row" style={{ marginBottom: 20 }}>
-            <div className="field">
-              <label htmlFor="share-email">Registered colleague email</label>
-              <input
-                id="share-email"
-                className="input"
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="colleague@company.com"
-              />
-            </div>
-
-            <div className="field" style={{ maxWidth: 165 }}>
-              <label htmlFor="share-permission">Permission</label>
-              <select
-                id="share-permission"
-                className="select"
-                value={permission}
-                onChange={(e) => setPermission(e.target.value as 'view' | 'download')}
-              >
-                <option value="view">View only</option>
-                <option value="download">Can download</option>
-              </select>
-            </div>
-
-            <button type="submit" className="btn btn-primary" disabled={busy}>
-              <UserPlus size={15} />
-              {busy ? 'Sharing...' : 'Grant access'}
-            </button>
-          </form>
-
-          <h4 style={{ margin: '0 0 10px', fontSize: '0.84rem', color: 'var(--muted)' }}>
-            Active Recipients ({shares.length})
-          </h4>
-
-          {loading ? (
-            <div className="muted">Loading shares...</div>
-          ) : shares.length === 0 ? (
-            <div className="muted" style={{ padding: '12px 0' }}>
-              Private — only you can access this document.
+          {confirmRevokeShare ? (
+            <div className="tv-card" style={{ borderColor: '#fac4cd', background: '#fff8f9' }}>
+              <h4 style={{ margin: '0 0 8px', color: 'var(--danger)' }}>Confirm Access Revocation</h4>
+              <p className="tv-muted" style={{ margin: '0 0 16px' }}>
+                Immediately revoke <strong>{confirmRevokeShare.email}</strong>? Their document ID
+                access and share link will stop working right away.
+              </p>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+                <button
+                  type="button"
+                  className="tv-btn tv-btn-sm"
+                  disabled={revoking}
+                  onClick={() => setConfirmRevokeShare(null)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="tv-btn tv-btn-sm tv-btn-danger-solid"
+                  disabled={revoking}
+                  onClick={() => void executeRevoke()}
+                >
+                  <Trash2 size={13} />
+                  {revoking ? 'Revoking...' : 'Confirm Revoke'}
+                </button>
+              </div>
             </div>
           ) : (
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Recipient</th>
-                    <th>Permission</th>
-                    <th>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {shares.map((s) => (
-                    <tr key={s.id}>
-                      <td>
-                        <div style={{ fontWeight: 500 }}>{s.name}</div>
-                        <div className="muted">{s.email}</div>
-                      </td>
-                      <td>
-                        <select
-                          aria-label={`Permission for ${s.email}`}
-                          className="select"
-                          style={{ width: 140, padding: '5px 8px', fontSize: '0.8rem' }}
-                          value={s.permission}
-                          onChange={(e) =>
-                            void handlePermissionChange(s, e.target.value as 'view' | 'download')
-                          }
-                        >
-                          <option value="view">View only</option>
-                          <option value="download">Can download</option>
-                        </select>
-                      </td>
-                      <td>
-                        <div className="actions-cell">
-                          <button type="button" className="btn btn-sm" onClick={() => copyShareLink(s)}>
-                            {copiedId === s.id ? <Check size={13} /> : <Copy size={13} />}
-                            {copiedId === s.id ? 'Copied' : 'Copy link'}
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-danger"
-                            onClick={() => handleRevoke(s)}
-                          >
-                            <Trash2 size={13} />
-                            Revoke
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <>
+              <form onSubmit={handleGrant} style={{ display: 'flex', flexDirection: 'column', gap: 14, marginBottom: 22 }}>
+                <div className="tv-field">
+                  <label htmlFor="share-email">Registered Colleague Email</label>
+                  <input
+                    id="share-email"
+                    className="tv-input"
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="colleague@company.com"
+                  />
+                </div>
+
+                <div className="tv-perm-grid">
+                  <button
+                    type="button"
+                    className={`tv-perm-card ${permission === 'view' ? 'selected-view' : ''}`}
+                    onClick={() => setPermission('view')}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, color: '#1f6feb' }}>
+                      <Eye size={16} />
+                      VIEW Permission
+                    </div>
+                    <div className="tv-muted" style={{ fontSize: '0.78rem', marginTop: 4 }}>
+                      Recipient can preview inline. Direct downloads are blocked on the server.
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`tv-perm-card ${permission === 'download' ? 'selected-download' : ''}`}
+                    onClick={() => setPermission('download')}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, color: 'var(--violet)' }}>
+                      <Download size={16} />
+                      DOWNLOAD Permission
+                    </div>
+                    <div className="tv-muted" style={{ fontSize: '0.78rem', marginTop: 4 }}>
+                      Recipient can both preview inline and download the original file.
+                    </div>
+                  </button>
+                </div>
+
+                <div>
+                  <button type="submit" className="tv-btn tv-btn-primary" disabled={busy}>
+                    <UserPlus size={15} />
+                    {busy ? 'Granting Access...' : 'Share Document'}
+                  </button>
+                </div>
+              </form>
+
+              <h4 style={{ margin: '0 0 10px', fontSize: '0.84rem', color: 'var(--muted)' }}>
+                Active Shared Users ({shares.length})
+              </h4>
+
+              {loading ? (
+                <div className="tv-muted">Loading shares...</div>
+              ) : shares.length === 0 ? (
+                <div className="tv-muted" style={{ padding: '12px 0' }}>
+                  Private — only you can access this document.
+                </div>
+              ) : (
+                <div className="tv-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Recipient</th>
+                        <th>Permission</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {shares.map((s) => (
+                        <tr key={s.id}>
+                          <td>
+                            <div style={{ fontWeight: 600 }}>{s.name}</div>
+                            <div className="tv-muted">{s.email}</div>
+                          </td>
+                          <td>
+                            <select
+                              aria-label={`Permission for ${s.email}`}
+                              className="tv-select"
+                              style={{ width: 145, padding: '5px 8px', fontSize: '0.8rem' }}
+                              value={s.permission}
+                              onChange={(e) =>
+                                void handlePermissionChange(s, e.target.value as 'view' | 'download')
+                              }
+                            >
+                              <option value="view">VIEW ONLY</option>
+                              <option value="download">DOWNLOAD</option>
+                            </select>
+                          </td>
+                          <td>
+                            <div className="tv-actions-cell">
+                              <button
+                                type="button"
+                                className="tv-btn tv-btn-sm"
+                                onClick={() => copyShareLink(s)}
+                              >
+                                {copiedId === s.id ? <Check size={13} /> : <Copy size={13} />}
+                                {copiedId === s.id ? 'Copied' : 'Copy link'}
+                              </button>
+                              <button
+                                type="button"
+                                className="tv-btn tv-btn-sm tv-btn-danger"
+                                onClick={() => setConfirmRevokeShare(s)}
+                              >
+                                <Trash2 size={13} />
+                                Revoke
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </>
           )}
         </div>
-      </div>
+      </motion.div>
     </div>
   );
 }

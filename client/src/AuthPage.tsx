@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { Eye, EyeOff, Lock, ShieldCheck } from 'lucide-react';
 import { api, ApiError, type User } from './api';
+import { SecurityNodesFlow3D, SecurityVault3D } from './components/Security3D';
 
 interface AuthPageProps {
-  mode: 'login' | 'register';
-  onSwitchMode: (mode: 'login' | 'register') => void;
+  initialMode?: 'login' | 'register';
   onAuthenticated: (user: User) => void;
 }
 
@@ -17,13 +18,14 @@ function getPasswordStrength(password: string): { label: string; color: string; 
   if (/\d/.test(password)) score += 1;
   if (/[^A-Za-z0-9]/.test(password)) score += 1;
 
-  if (score <= 1) return { label: 'Weak', color: '#ef4444', pct: 25 };
-  if (score <= 2) return { label: 'Fair', color: '#f59e0b', pct: 50 };
-  if (score <= 3) return { label: 'Good', color: '#3b82f6', pct: 75 };
-  return { label: 'Strong', color: '#10b981', pct: 100 };
+  if (score <= 1) return { label: 'Weak', color: '#E64F65', pct: 25 };
+  if (score <= 2) return { label: 'Fair', color: '#F2A63B', pct: 50 };
+  if (score <= 3) return { label: 'Good', color: '#328BFF', pct: 75 };
+  return { label: 'Strong', color: '#16A36A', pct: 100 };
 }
 
-export function AuthPage({ mode, onSwitchMode, onAuthenticated }: AuthPageProps) {
+export function AuthPage({ initialMode = 'login', onAuthenticated }: AuthPageProps) {
+  const [mode, setMode] = useState<'login' | 'register'>(initialMode);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -65,54 +67,87 @@ export function AuthPage({ mode, onSwitchMode, onAuthenticated }: AuthPageProps)
   }
 
   return (
-    <div className="auth-page">
-      <div className="auth-header">
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
-          <span className="brand-badge">
-            <ShieldCheck size={19} />
+    <div className="tv-auth-shell">
+      {/* Left 3D Futuristic Security Showcase */}
+      <section className="tv-auth-left">
+        <div className="tv-brand">
+          <span className="tv-brand-icon">
+            <ShieldCheck size={20} />
           </span>
-          <span className="brand-wordmark" style={{ fontSize: '1.35rem' }}>
-            Trust<span className="brand-wordmark-accent">Vault</span>
+          <span className="tv-brand-text">
+            Trust<span className="tv-brand-accent">Vault</span>
           </span>
         </div>
 
-        <h1>{mode === 'login' ? 'Welcome Back' : 'Create Your Account'}</h1>
-        <p className="muted" style={{ margin: 0 }}>
-          {mode === 'login'
-            ? 'Sign in to access your encrypted vault and shared documents.'
-            : 'Join TrustVault to share confidential documents with Zero-Trust control.'}
-        </p>
-      </div>
-
-      <div className={`auth-card ${mode === 'register' ? 'auth-card-wide' : ''}`}>
-        {error && (
-          <div className="alert alert-error" role="alert">
-            {error}
+        <div className="tv-auth-hero-copy">
+          <div className="tv-auth-pill">
+            <span className="tv-pulse-dot" />
+            <span>Zero-Trust Security Studio</span>
           </div>
-        )}
+          <h1 className="tv-auth-headline">
+            Your Data. <span>Your Control.</span>
+          </h1>
+          <p className="tv-auth-desc">
+            Securely share confidential documents with intelligent zero-trust protection,
+            immediate link revocation, and a tamper-evident SHA-256 audit chain.
+          </p>
+        </div>
 
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 15 }}>
-          {mode === 'register' ? (
-            <div className="auth-two-col">
-              <div className="field">
-                <label htmlFor="auth-name">Full Name</label>
-                <input
-                  id="auth-name"
-                  className="input"
-                  type="text"
-                  required
-                  autoComplete="name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Ada Lovelace"
-                />
+        <SecurityVault3D />
+
+        <SecurityNodesFlow3D />
+      </section>
+
+      {/* Right Glassmorphic Auth Form */}
+      <section className="tv-auth-right">
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={mode}
+            className="tv-auth-card"
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -12 }}
+            transition={{ duration: 0.22 }}
+          >
+            <div style={{ marginBottom: 20 }}>
+              <h2 style={{ margin: 0, fontSize: '1.55rem', fontWeight: 800, letterSpacing: '-0.025em' }}>
+                {mode === 'login' ? 'Welcome Back' : 'Create Your Vault Account'}
+              </h2>
+              <p className="tv-muted" style={{ margin: '6px 0 0' }}>
+                {mode === 'login'
+                  ? 'Authenticate with server-verified session credentials.'
+                  : 'Documents you upload are private by default until explicitly shared.'}
+              </p>
+            </div>
+
+            {error && (
+              <div className="tv-alert tv-alert-error" role="alert">
+                {error}
               </div>
+            )}
 
-              <div className="field">
-                <label htmlFor="auth-email">Email</label>
+            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              {mode === 'register' && (
+                <div className="tv-field">
+                  <label htmlFor="auth-name">Full Name</label>
+                  <input
+                    id="auth-name"
+                    className="tv-input"
+                    type="text"
+                    required
+                    autoComplete="name"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Ada Lovelace"
+                  />
+                </div>
+              )}
+
+              <div className="tv-field">
+                <label htmlFor="auth-email">Email Address</label>
                 <input
                   id="auth-email"
-                  className="input"
+                  className="tv-input"
                   type="email"
                   required
                   autoComplete="email"
@@ -121,127 +156,125 @@ export function AuthPage({ mode, onSwitchMode, onAuthenticated }: AuthPageProps)
                   placeholder="you@company.com"
                 />
               </div>
-            </div>
-          ) : (
-            <div className="field">
-              <label htmlFor="auth-email">Email</label>
-              <input
-                id="auth-email"
-                className="input"
-                type="email"
-                required
-                autoComplete="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@company.com"
-              />
-            </div>
-          )}
 
-          <div className={mode === 'register' ? 'auth-two-col' : ''}>
-            <div className="field">
-              <label htmlFor="auth-password">Password</label>
-              <div className="input-with-btn">
-                <input
-                  id="auth-password"
-                  className="input"
-                  type={showPassword ? 'text' : 'password'}
-                  required
-                  minLength={8}
-                  autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Minimum 8 characters"
-                />
-                <button
-                  type="button"
-                  className="eye-btn"
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  onClick={() => setShowPassword((v) => !v)}
-                >
-                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                </button>
-              </div>
-              {mode === 'register' && password.length > 0 && (
-                <div>
-                  <div className="strength-bar">
-                    <div
-                      className="strength-fill"
-                      style={{ width: `${strength.pct}%`, background: strength.color }}
-                    />
-                  </div>
-                  <div style={{ fontSize: '0.74rem', fontWeight: 600, color: strength.color, marginTop: 3 }}>
-                    Strength: {strength.label}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {mode === 'register' && (
-              <div className="field">
-                <label htmlFor="auth-confirm">Confirm Password</label>
-                <div className="input-with-btn">
+              <div className="tv-field">
+                <label htmlFor="auth-password">Password</label>
+                <div className="tv-eye-wrap">
                   <input
-                    id="auth-confirm"
-                    className="input"
-                    type={showConfirm ? 'text' : 'password'}
+                    id="auth-password"
+                    className="tv-input"
+                    type={showPassword ? 'text' : 'password'}
                     required
                     minLength={8}
-                    autoComplete="new-password"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="Re-enter password"
+                    autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Minimum 8 characters"
                   />
                   <button
                     type="button"
-                    className="eye-btn"
-                    aria-label={showConfirm ? 'Hide confirm password' : 'Show confirm password'}
-                    onClick={() => setShowConfirm((v) => !v)}
+                    className="tv-eye-btn"
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    onClick={() => setShowPassword((v) => !v)}
                   >
-                    {showConfirm ? <EyeOff size={16} /> : <Eye size={16} />}
+                    {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                   </button>
                 </div>
+
+                {mode === 'register' && password.length > 0 && (
+                  <div>
+                    <div className="tv-strength-bar">
+                      <div
+                        className="tv-strength-fill"
+                        style={{ width: `${strength.pct}%`, background: strength.color }}
+                      />
+                    </div>
+                    <div style={{ fontSize: '0.74rem', fontWeight: 700, color: strength.color, marginTop: 3 }}>
+                      Password Strength: {strength.label}
+                    </div>
+                  </div>
+                )}
               </div>
-            )}
-          </div>
 
-          <button className="btn btn-primary" type="submit" disabled={busy} style={{ marginTop: 6, padding: '11px 16px' }}>
-            <Lock size={15} />
-            {busy
-              ? mode === 'login'
-                ? 'Signing In...'
-                : 'Creating Account...'
-              : mode === 'login'
-                ? 'Login'
-                : 'Create Account'}
-          </button>
-        </form>
+              {mode === 'register' && (
+                <div className="tv-field">
+                  <label htmlFor="auth-confirm">Confirm Password</label>
+                  <div className="tv-eye-wrap">
+                    <input
+                      id="auth-confirm"
+                      className="tv-input"
+                      type={showConfirm ? 'text' : 'password'}
+                      required
+                      minLength={8}
+                      autoComplete="new-password"
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder="Re-enter password"
+                    />
+                    <button
+                      type="button"
+                      className="tv-eye-btn"
+                      aria-label={showConfirm ? 'Hide confirm password' : 'Show confirm password'}
+                      onClick={() => setShowConfirm((v) => !v)}
+                    >
+                      {showConfirm ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
+                  </div>
+                </div>
+              )}
 
-        <div style={{ marginTop: 18, textAlign: 'center', fontSize: '0.88rem' }}>
-          <span className="muted">
-            {mode === 'login' ? "Don't have an account? " : 'Already have an account? '}
-          </span>
-          <button
-            type="button"
-            style={{
-              background: 'transparent',
-              border: 'none',
-              color: 'var(--primary)',
-              fontWeight: 700,
-              cursor: 'pointer',
-              padding: 0,
-              fontSize: '0.88rem',
-            }}
-            onClick={() => {
-              setError(null);
-              setConfirmPassword('');
-              onSwitchMode(mode === 'login' ? 'register' : 'login');
-            }}
-          >
-            {mode === 'login' ? 'Register here' : 'Login here'}
-          </button>
-        </div>
-      </div>
+              <button
+                className="tv-btn tv-btn-primary"
+                type="submit"
+                disabled={busy}
+                style={{ marginTop: 6, padding: '12px 18px' }}
+              >
+                <Lock size={15} />
+                {busy
+                  ? mode === 'login'
+                    ? 'Verifying Credentials...'
+                    : 'Creating Vault Account...'
+                  : mode === 'login'
+                    ? 'Sign In to TrustVault'
+                    : 'Create Account'}
+              </button>
+            </form>
+
+            <div
+              style={{
+                marginTop: 20,
+                paddingTop: 16,
+                borderTop: '1px solid var(--border)',
+                textAlign: 'center',
+                fontSize: '0.88rem',
+              }}
+            >
+              <span className="tv-muted">
+                {mode === 'login' ? "Don't have an account? " : 'Already have an account? '}
+              </span>
+              <button
+                type="button"
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  color: 'var(--violet)',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  padding: 0,
+                  fontSize: '0.88rem',
+                }}
+                onClick={() => {
+                  setError(null);
+                  setConfirmPassword('');
+                  setMode(mode === 'login' ? 'register' : 'login');
+                }}
+              >
+                {mode === 'login' ? 'Create account' : 'Sign in instead'}
+              </button>
+            </div>
+          </motion.div>
+        </AnimatePresence>
+      </section>
     </div>
   );
 }

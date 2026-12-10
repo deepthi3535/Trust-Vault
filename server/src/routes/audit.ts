@@ -64,6 +64,20 @@ export function createAuditRouter(db: DbClient): Router {
         pagedParams
       );
 
+      const scopeConditions: string[] = [];
+      const scopeParams: Array<string | number> = [];
+      if (user.role !== 'admin') {
+        scopeParams.push(user.id);
+        scopeConditions.push(`(document_owner_id = $1 OR (document_id IS NULL AND actor_id = $1))`);
+      }
+      const scopeWhere = scopeConditions.length > 0 ? `WHERE ${scopeConditions.join(' AND ')}` : '';
+      const actionCounts = await db.query<{ action: string; count: number | string }>(
+        `SELECT action, COUNT(*) AS count FROM audit_logs ${scopeWhere} GROUP BY action`,
+        scopeParams
+      );
+      const countMap = new Map(actionCounts.map((r) => [r.action, Number(r.count)]));
+      const totalScopedEvents = actionCounts.reduce((acc, r) => acc + Number(r.count), 0);
+
       res.status(200).json({
         entries: entries.map((e) => ({
           ...e,
@@ -73,6 +87,13 @@ export function createAuditRouter(db: DbClient): Router {
         page,
         pageSize,
         totalPages,
+        stats: {
+          totalEvents: totalScopedEvents,
+          logins: countMap.get('login') ?? 0,
+          uploads: countMap.get('upload') ?? 0,
+          shares: (countMap.get('share') ?? 0) + (countMap.get('permission_change') ?? 0),
+          revocations: countMap.get('revoke') ?? 0,
+        },
       });
     } catch (err) {
       next(err);
